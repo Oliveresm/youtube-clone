@@ -1,5 +1,10 @@
 locals {
-  github_repository = "Oliveresm/youtube-clone"
+  github_owner    = "Oliveresm"
+  github_owner_id = "168473084"
+  github_repo     = "youtube-clone"
+  github_repo_id  = "1442530437"
+  # GitHub emits the sub claim with immutable numeric IDs (arch section 7).
+  github_sub_prefix = "repo:${local.github_owner}@${local.github_owner_id}/${local.github_repo}@${local.github_repo_id}"
   oidc_host         = "token.actions.githubusercontent.com"
   account_id        = data.aws_caller_identity.current.account_id
 
@@ -30,7 +35,7 @@ data "aws_iam_policy_document" "app_deploy_trust" {
     condition {
       test     = "StringEquals"
       variable = "${local.oidc_host}:sub"
-      values   = ["repo:${local.github_repository}:ref:refs/heads/main"]
+      values   = ["${local.github_sub_prefix}:ref:refs/heads/main"]
     }
   }
 }
@@ -54,7 +59,7 @@ data "aws_iam_policy_document" "infra_trust" {
     condition {
       test     = "StringEquals"
       variable = "${local.oidc_host}:sub"
-      values   = ["repo:${local.github_repository}:environment:infra"]
+      values   = ["${local.github_sub_prefix}:environment:infra"]
     }
   }
 }
