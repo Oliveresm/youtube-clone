@@ -59,5 +59,6 @@ The architecture document has the full list and rationale. The ones that most of
 ## Stack, commands and language
 * Stack: see `project_context_and_requirements_rev_4.md` section 2. AWS provider `~> 5.0`, region `us-east-1`. Repository and CI identity: architecture section 7.
 * Infra commands (inside `infra/<stack>`): `tofu init`, `tofu fmt -check`, `tofu validate`, `tofu plan`.
+* Backend config: `infra/bootstrap` uses a partial S3 backend, so its init needs the bucket: `tofu init -backend-config="bucket=youtube-clone-<account-id>"` (get the account ID with `aws sts get-caller-identity`). `infra/main` will use its own key, `main/terraform.tfstate`, in the same bucket.
 * Backend and frontend commands: TBD.
 * Reply to the user in **Spanish**. Code, comments, commit messages and documentation in **English**.

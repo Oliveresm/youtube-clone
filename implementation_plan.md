@@ -8,7 +8,7 @@ This file only orders the work. Rules are in `AGENTS.md`, design in `cloud_infra
 
 ---
 
-## Phase 1: Bootstrap stack (applied manually, once): IN PROGRESS (T1.1 to T1.4 DONE; next T1.5)
+## Phase 1: Bootstrap stack (applied manually, once): DONE
 Prerequisites (user): the email address for budget alerts.
 
 **T1.1 State bucket: DONE.** In `infra/bootstrap`, manage the existing state bucket with the settings in arch §2, as the resource `aws_s3_bucket.state`, with `lifecycle { prevent_destroy = true }`. The bucket was created by hand, is empty, and is named `youtube-clone-<account-id>`: build the name from `aws_caller_identity` (no hardcoded account id). The user adopts it into the stack's state with `tofu import aws_s3_bucket.state <bucket-name>` before the plan; the agent does not run the import.
@@ -23,7 +23,7 @@ Prerequisites (user): the email address for budget alerts.
 **T1.4 GitHub Environment and OIDC test: DONE.** The user creates the `infra` environment in GitHub with required reviewers. The agent adds a test workflow `.github/workflows/oidc-test.yml` that assumes `youtube-clone-app-deploy` from `main`, and `youtube-clone-infra` from the `infra` environment (after approval), and only prints `aws sts get-caller-identity`. Role ARNs are built from the repository secret `AWS_ACCOUNT_ID` (not hardcoded), and the job needs `permissions: id-token: write`. Note: GitHub's `sub` claim carries the numeric IDs of the owner and the repo (see arch §7), and the account id is read from the secret `AWS_ACCOUNT_ID`.
 *Done when:* both roles are assumed from the right context, the approval pause appears for `infra`, and assuming either role from another branch is denied.
 
-**T1.5 Bootstrap state location.** Migrate the bootstrap state to the bucket (arch §7) with `tofu init -migrate-state`. The `main` stack is configured against the same bucket.
+**T1.5 Bootstrap state location: DONE.** Migrate the bootstrap state to the bucket (arch §7) with `tofu init -migrate-state`. The `main` stack is configured against the same bucket. Note: the bootstrap state now lives in the state bucket under the key `bootstrap/terraform.tfstate`, with `use_lockfile`. The bucket name is not in the code: pass it with `-backend-config="bucket=<name>"` on every `tofu init` in `infra/bootstrap`.
 *Done when:* both stacks initialize against the bucket and no `terraform.tfstate` remains in the working tree.
 
 ---
