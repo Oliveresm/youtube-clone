@@ -11,12 +11,10 @@ jobs:
   app-deploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Mask account id
-        run: echo "::add-mask::${{ vars.AWS_ACCOUNT_ID }}"
       - name: Assume app-deploy role
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/youtube-clone-app-deploy
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/youtube-clone-app-deploy
           aws-region: us-east-1
       - name: Caller identity
         run: aws sts get-caller-identity
@@ -25,12 +23,10 @@ jobs:
     runs-on: ubuntu-latest
     environment: infra
     steps:
-      - name: Mask account id
-        run: echo "::add-mask::${{ vars.AWS_ACCOUNT_ID }}"
       - name: Assume infra role
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/youtube-clone-infra
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/youtube-clone-infra
           aws-region: us-east-1
       - name: Caller identity
         run: aws sts get-caller-identity
