@@ -133,7 +133,7 @@ Spring Cloud AWS is not added here (see T3.6).
 
 ---
 
-## Phase 4: Infrastructure (`infra/main`): TODO
+## Phase 4: Infrastructure (`infra/main`): IN PROGRESS
 Build modules incrementally; the user applies and verifies each one. Details are in the architecture sections shown.
 
 The cost decisions are in arch §1, §3 and §9.
