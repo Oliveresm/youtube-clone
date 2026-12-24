@@ -1,6 +1,6 @@
 # Project Context and Requirements: Cost-Optimized Cloud-Native YouTube Clone (Revision 4)
 
-This document says **what** the system must do and how it is accepted. **How** it is built on AWS (resources, policies, roles, message contract, state rules) lives in `cloud_infrastructure_architecture_rev_4.md`; this document only refers to it by section ("arch §N") and does not repeat it.
+This document says **what** the system must do and how it is accepted. **How** it is built on AWS (resources, policies, roles, message contract, state rules) lives in `docs/architecture.md`; this document only refers to it by section ("arch §N") and does not repeat it.
 
 ## 1. System Context
 **Note for AI Assistant/Reviewers:** This document describes a portfolio project that showcases event-driven cloud architecture, backend resilience and modern IaC practices. Because it uses a 24/7 container and a relational database, it is defined as a **Cost-Optimized Cloud-Native Architecture** (~$25-$30/month, excluding MediaConvert usage), not strictly "serverless".

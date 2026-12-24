@@ -1,6 +1,6 @@
 # Implementation Plan: Cloud-Native YouTube Clone
 
-This file only orders the work. Rules are in `AGENTS.md`, design in `cloud_infrastructure_architecture_rev_4.md` (arch), requirements in `project_context_and_requirements_rev_4.md`. A task is done only when its **Done when** criteria are verified with real command output.
+This file only orders the work. Rules are in `AGENTS.md`, design in `docs/architecture.md` (arch), requirements in `docs/requirements.md`. A task is done only when its **Done when** criteria are verified with real command output.
 
 ## Completed work
 * Repository, `.gitignore`, `AGENTS.md`, `CLAUDE.md` and the design documents are committed.

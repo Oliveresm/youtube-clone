@@ -6,9 +6,11 @@ Project: portfolio YouTube clone on AWS (event-driven, cost-optimized). Owner: O
 ## Source of truth
 Each fact lives in exactly one file. Read the relevant one **before** writing code or infrastructure, and consult it whenever a detail is unclear:
 
-* `cloud_infrastructure_architecture_rev_4.md`: **how** it is built on AWS (resources, policies, roles, pipeline, IaC, CI/CD, costs). Wins over other documents on conflicts.
-* `project_context_and_requirements_rev_4.md`: **what** the system must do, and the acceptance checks. Refers to the architecture by section.
-* `implementation_plan.md`: the **order** of the work, one task at a time, each with "Done when" criteria.
+* `docs/architecture.md`: **how** it is built on AWS (resources, policies, roles, pipeline, IaC, CI/CD, costs). Wins over other documents on conflicts. Read it before writing or changing any infrastructure, IAM, pipeline or CI/CD.
+* `docs/requirements.md`: **what** the system must do, and the acceptance checks. Refers to the architecture by section. Read it before implementing a feature or verifying acceptance.
+* `docs/implementation-plan.md`: the **order** of the work, one task at a time, each with "Done when" criteria. Read it when starting or finishing a task.
+
+Every new document goes in `docs/`. The repository root holds only `AGENTS.md`, `CLAUDE.md` and `README.md`.
 
 If something is undefined, ambiguous, or two documents conflict: **ask the user. Do not invent.**
 If a design decision changes, update the one file that owns it in the same change.
@@ -43,7 +45,7 @@ infra/main/         application infrastructure (the stack that `tofu destroy` re
 backend/            Spring Boot
 frontend/           Next.js static export
 lambda/             S3-trigger dispatcher to MediaConvert
-docs/               specs defined later (API contract, data model, frontend)
+docs/               project documents (architecture, requirements, implementation plan, later specs)
 spikes/             validated experiments, reference only: do not modify
 ```
 
@@ -57,7 +59,7 @@ The architecture document has the full list and rationale. The ones that most of
 * **No global CloudFront custom error responses.**
 
 ## Stack, commands and language
-* Stack: see `project_context_and_requirements_rev_4.md` section 2. AWS provider `~> 5.0`, region `us-east-1`. Repository and CI identity: architecture section 7.
+* Stack: see `docs/requirements.md` section 2. AWS provider `~> 5.0`, region `us-east-1`. Repository and CI identity: architecture section 7.
 * Infra commands (inside `infra/<stack>`): `tofu init`, `tofu fmt -check`, `tofu validate`, `tofu plan`.
 * Backend config: `infra/bootstrap` uses a partial S3 backend, so its init needs the bucket: `tofu init -backend-config="bucket=youtube-clone-<account-id>"` (get the account ID with `aws sts get-caller-identity`). `infra/main` will use its own key, `main/terraform.tfstate`, in the same bucket.
 * Backend and frontend commands: TBD.

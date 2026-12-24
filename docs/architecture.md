@@ -1,6 +1,6 @@
 # Cloud Infrastructure Architecture (Revision 4)
 
-This document is the single source of truth for **how** the system is built on AWS. `project_context_and_requirements_rev_4.md` says **what** the system must do; when both touch the same topic, this document wins.
+This document is the single source of truth for **how** the system is built on AWS. `docs/requirements.md` says **what** the system must do; when both touch the same topic, this document wins.
 
 ## 1. Architectural Overview & Rationale
 This is a **Cost-Optimized Cloud-Native Architecture** (~$25-$30 USD/month), not strictly serverless: it runs one 24/7 container and one relational database. It uses Public Subnets with strict Security Groups (SGs) to avoid ~$35/month NAT Gateway charges, and compensates with tight IAM, lifecycle policies and cost controls.
