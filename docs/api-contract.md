@@ -1,0 +1,176 @@
+# API Contract (D1)
+
+HTTP contract between the frontend and the backend. Limits and their reasons are in `limits-and-abuse.md`; tables and states are in `data-model.md`.
+
+## 1. Conventions
+
+* Base path: `/api`, same domain as the site. JSON in `camelCase`, dates in ISO 8601 UTC, ids are UUIDs.
+* **Auth.** `Authorization: Bearer <Firebase ID token>`. Access levels: **Public** (no token needed), **User** (Google account with verified email), **Owner** (the user who uploaded the video) and **Admin**.
+* A public endpoint also accepts a token. An expired or invalid token returns 401 even there, so the frontend refreshes it or leaves it out.
+* A video the caller is not allowed to see returns 404, never 403, so its existence is not revealed. Changing someone else's **public** video returns 403.
+* **Pagination.** `?limit=` (default 20, maximum 50) and `?cursor=`. Responses are `{ "items": [], "nextCursor": null }`. The cursor is opaque; `null` means there are no more pages.
+
+### Errors
+`application/problem+json` (Spring's `ProblemDetail`) plus a stable `code`. The frontend decides by `code`, never by the text.
+
+```json
+{
+  "type": "about:blank",
+  "title": "Too Many Requests",
+  "status": 429,
+  "detail": "The demo has reached its upload limit. Try again later.",
+  "code": "DEMO_LIMIT_REACHED"
+}
+```
+
+Validation errors use 400 `VALIDATION_FAILED` and add `"fieldErrors": { "title": "must not be blank" }`.
+
+| Status | Codes |
+|---|---|
+| 400 | `VALIDATION_FAILED` |
+| 401 | `UNAUTHENTICATED` |
+| 403 | `FORBIDDEN`, `EMAIL_NOT_VERIFIED`, `UPLOAD_NOT_ALLOWED` |
+| 404 | `NOT_FOUND` |
+| 409 | `UPLOAD_IN_PROGRESS`, `UPLOAD_WINDOW_CLOSED`, `VIDEO_NOT_FINISHED`, `VIDEO_NOT_READY`, `MODERATION_FINAL` |
+| 422 | `VIDEO_TOO_LONG`, `FILE_TOO_LARGE` |
+| 429 | `UPLOAD_SLOTS_EXHAUSTED`, `DEMO_LIMIT_REACHED`, `COMMENT_RATE_LIMITED` |
+| 503 | `UPLOADS_DISABLED` |
+
+CloudFront must pass these responses through unchanged: no custom error pages that would replace a 403 or 404 from `/api/*`.
+
+## 2. Endpoints
+
+| Method and path | Access | Purpose |
+|---|---|---|
+| `GET /videos` | Public | Public videos, newest first |
+| `GET /videos/{id}` | Public | One video |
+| `POST /videos/{id}/views` | Public | Register a view |
+| `GET /me` | User | Profile and remaining uploads |
+| `GET /me/videos` | User | Own videos in any state |
+| `POST /videos` | User | Reserve a slot and get the upload permission |
+| `POST /videos/{id}/upload-permission` | Owner | New permission for an unfinished upload |
+| `PATCH /videos/{id}` | Owner | Edit title or description |
+| `DELETE /videos/{id}` | Owner, Admin | Delete a video |
+| `GET /admin/videos` | Admin | Moderation queue |
+| `PUT /admin/videos/{id}/moderation` | Admin | Approve or reject |
+| `PUT /admin/users/{id}/can-upload` | Admin | Block or unblock uploads for an account |
+| `GET /admin/settings`, `PUT /admin/settings` | Admin | Read or change `uploadsEnabled` |
+
+Phase 8 endpoints are in section 7.
+
+## 3. Video object
+
+Lists and single reads return the same shape:
+
+```json
+{
+  "id": "7d0f6a52-6f0c-4c57-9d39-2f1f0c1f7a11",
+  "title": "Mi primer video",
+  "description": "",
+  "durationSeconds": 612,
+  "viewCount": 42,
+  "createdAt": "2026-12-23T18:00:00Z",
+  "owner": { "id": "0b9c1f0e-55c4-4a55-8a53-6c1f7f2f7b10", "displayName": "Oliver", "avatarUrl": null },
+  "playbackUrl": "/videos/7d0f6a52-6f0c-4c57-9d39-2f1f0c1f7a11/master.m3u8",
+  "thumbnailUrl": "/videos/7d0f6a52-6f0c-4c57-9d39-2f1f0c1f7a11/thumbnail.jpg",
+  "status": "READY",
+  "failureReason": null,
+  "moderationStatus": "APPROVED",
+  "uploadRetryUntil": null
+}
+```
+
+* `playbackUrl` and `thumbnailUrl` are relative to the site and are null unless the video is `READY` and not `REJECTED`. D5 confirms the exact file names.
+* `durationSeconds` is null until the video is `READY`.
+* `uploadRetryUntil` has a value only while the video is `UPLOADING` (one hour after creation).
+* **Visibility.** Everyone sees public videos. The owner and the admin also see the rest, except deleted ones.
+
+## 4. Uploading
+
+### `POST /videos`
+```json
+{ "title": "Mi primer video", "description": "", "durationSeconds": 612, "sizeBytes": 183500800 }
+```
+`title`: 1 to 100 characters. `description`: up to 2000. The browser reads `durationSeconds` and `sizeBytes` from the file. They allow an early rejection (422) **before a slot is used**; they are not trusted. The real checks are made by S3 and the worker.
+
+Response 201:
+```json
+{
+  "video": { "id": "7d0f6a52-6f0c-4c57-9d39-2f1f0c1f7a11", "status": "UPLOADING" },
+  "upload": {
+    "url": "https://<raw-bucket>.s3.us-east-1.amazonaws.com/",
+    "fields": { "key": "raw/7d0f6a52-6f0c-4c57-9d39-2f1f0c1f7a11.mp4", "policy": "..." },
+    "expiresAt": "2026-12-23T18:15:00Z"
+  }
+}
+```
+`video` is the full object from section 3, shortened here. Errors, in order: the table in `limits-and-abuse.md` §2.
+
+### Flow in the browser
+1. Accept only MP4 files. Read duration and size, and warn before calling the API if they exceed the limits given by `GET /me`.
+2. Call `POST /videos`.
+3. Send `multipart/form-data` to `upload.url` with **every** field unchanged and the file **last**. The Firebase token is never sent to S3. S3 answers 2xx on success.
+4. Poll `GET /videos/{id}` every 10 s until `READY` or `FAILED`. There is no "upload finished" call: the backend learns it from the queue.
+
+If the upload is interrupted, call `POST /videos/{id}/upload-permission`. It returns only the `upload` object, uses no slot, and works while the video is `UPLOADING` and before `uploadRetryUntil`; otherwise 409 `UPLOAD_WINDOW_CLOSED`. After a 409 `UPLOAD_IN_PROGRESS`, the unfinished video is in `GET /me/videos`.
+
+## 5. Other endpoints
+
+**`GET /me`** creates the user on the first call.
+```json
+{
+  "id": "0b9c1f0e-55c4-4a55-8a53-6c1f7f2f7b10",
+  "displayName": "Oliver",
+  "avatarUrl": null,
+  "isAdmin": false,
+  "uploads": {
+    "allowed": true,
+    "slotsUsed": 1,
+    "slotsMax": 3,
+    "maxDurationSeconds": 900,
+    "maxFileBytes": 1073741824
+  }
+}
+```
+`allowed` combines `uploadsEnabled` and `canUpload`. For the admin, `allowed` is always true, `slotsMax` is null, `maxDurationSeconds` is 3600 and `maxFileBytes` is 5368709120. `isAdmin` only decides what the interface shows; the backend checks every admin request.
+
+**`PATCH /videos/{id}`** accepts `title`, `description` or both, in any state, and returns the video. It does not change the moderation status.
+
+**`DELETE /videos/{id}`** returns 204. While `UPLOADING` or `PROCESSING` it returns 409 `VIDEO_NOT_FINISHED`. The slot is not returned.
+
+**`POST /videos/{id}/views`** has no body and returns 204, also when the view is not counted (once per user and video every 30 min). The player calls it when playback starts. Only public videos count.
+
+## 6. Admin
+
+**`GET /admin/videos?moderation=PENDING`** lists `READY` videos with that moderation status, oldest first. It accepts `PENDING` (default), `APPROVED` or `REJECTED`.
+
+**`PUT /admin/videos/{id}/moderation`** with `{ "status": "APPROVED" }` or `{ "status": "REJECTED" }` returns the video. An approved video can be rejected later. Errors: 409 `VIDEO_NOT_READY`, and 409 `MODERATION_FINAL` when approving a rejected video.
+
+**`PUT /admin/users/{id}/can-upload`** with `{ "canUpload": false }` returns 204. The user id comes from `owner.id` of any of their videos.
+
+**`PUT /admin/settings`** with `{ "uploadsEnabled": false }` returns the settings.
+
+## 7. Phase 8: reactions and comments
+
+Designed now, built in Phase 8. All of them apply only to public videos.
+
+| Method and path | Access | Purpose |
+|---|---|---|
+| `PUT /videos/{id}/reaction` | User | Body `{ "value": "LIKE" }` or `"DISLIKE"`; replaces the previous one; 204 |
+| `DELETE /videos/{id}/reaction` | User | Remove the reaction; 204 even if there was none |
+| `GET /videos/{id}/comments` | Public | Newest first, paginated |
+| `POST /videos/{id}/comments` | User | Body `{ "body": "..." }`, 1 to 1000 characters; 201 with the comment |
+| `DELETE /comments/{id}` | Comment author, Admin | 204 |
+
+The video object gains `likeCount`, `dislikeCount` and `myReaction` (`"LIKE"`, `"DISLIKE"` or null).
+
+```json
+{
+  "id": "c1b7c0de-0d5e-4a43-9a53-0a4a3f3b9f77",
+  "body": "Buen video",
+  "createdAt": "2026-12-23T18:30:00Z",
+  "author": { "id": "0b9c1f0e-55c4-4a55-8a53-6c1f7f2f7b10", "displayName": "Oliver", "avatarUrl": null }
+}
+```
+
+Comments are plain text; the frontend never renders them as HTML. 429 `COMMENT_RATE_LIMITED` includes `Retry-After` in seconds.

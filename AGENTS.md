@@ -9,6 +9,9 @@ Each fact lives in exactly one file. Read the relevant one **before** writing co
 * `docs/architecture.md`: **how** it is built on AWS (resources, policies, roles, pipeline, IaC, CI/CD, costs). Wins over other documents on conflicts. Read it before writing or changing any infrastructure, IAM, pipeline or CI/CD.
 * `docs/requirements.md`: **what** the system must do, and the acceptance checks. Refers to the architecture by section. Read it before implementing a feature or verifying acceptance.
 * `docs/implementation-plan.md`: the **order** of the work, one task at a time, each with "Done when" criteria. Read it when starting or finishing a task.
+* `docs/limits-and-abuse.md` (D6): product limits, upload permission checks, minute reservation and settlement, moderation and admin exemption. Read it before implementing uploads, quotas, the cleanup job, moderation or comments.
+* `docs/data-model.md` (D2): the PostgreSQL schema, video state transitions and migrations. Read it before writing a migration, an entity or any query that changes video state.
+* `docs/api-contract.md` (D1): the HTTP contract between frontend and backend (endpoints, access levels, video object, upload flow, error codes). Read it before writing or calling any endpoint.
 
 Every new document goes in `docs/`. The repository root holds only `AGENTS.md`, `CLAUDE.md` and `README.md`.
 
@@ -18,8 +21,6 @@ If a design decision changes, update the one file that owns it in the same chang
 ## Not yet defined (ask before assuming)
 These are intentionally open. Do not make these decisions on your own:
 
-* HTTP API contract (endpoints, request/response shapes, error format).
-* Database schema details beyond what the requirements describe.
 * Frontend pages, UX flows and component structure.
 * Backend build tool, package structure and test tooling.
 

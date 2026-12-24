@@ -1,13 +1,13 @@
 # Limits and Abuse Protection (D6)
 
-Owns every product limit and the rules that keep AWS spending bounded. Table definitions are in `data-model.md`; HTTP shapes will be in `api-contract.md`.
+Owns every product limit and the rules that keep AWS spending bounded. Table definitions are in `data-model.md`; HTTP shapes are in `api-contract.md`.
 
 ## 1. Limits
 
 | Limit | Value | Enforced by |
 |---|---|---|
 | Uploads per account | 3, for the account's lifetime | Backend, `users.upload_slots_used` |
-| Uploads in progress per account | 1 | Unique partial index on `videos` |
+| Uploads in progress per account | 1 (only `UPLOADING` counts; a new upload can start while the previous one is `PROCESSING`) | Unique partial index on `videos` |
 | Video duration | 15 min | Browser warns before uploading; the worker (ffprobe) rejects |
 | File size | 1 GB | S3, `content-length-range` in the presigned POST |
 | Global processing, per day | 120 min | Backend, `processing_usage` |
@@ -28,6 +28,7 @@ An upload request is accepted only if all of these hold, checked in this order:
 | Google sign-in with `email_verified = true` | 403 `EMAIL_NOT_VERIFIED` |
 | `app_settings.uploads_enabled` is true | 503 `UPLOADS_DISABLED` |
 | `users.can_upload` is true | 403 `UPLOAD_NOT_ALLOWED` |
+| Declared duration and size are within the limits | 422 `VIDEO_TOO_LONG`, `FILE_TOO_LARGE` |
 | No other upload in progress | 409 `UPLOAD_IN_PROGRESS` |
 | An upload slot is left | 429 `UPLOAD_SLOTS_EXHAUSTED` |
 | The daily and monthly brakes have 15 min left | 429 `DEMO_LIMIT_REACHED` |
@@ -39,7 +40,7 @@ An upload request is accepted only if all of these hold, checked in this order:
 
 ### Admin
 * An account is admin when its Firebase UID (`sub`) is in the configured list. The list lives in SSM Parameter Store and reaches the backend as an environment variable. It is never committed or stored in the database.
-* The admin is exempt from slots, the global brake, `uploads_enabled`, moderation and comment limits. Admin uploads reserve 0 seconds and do not touch the counters.
+* The admin is exempt from slots, the one-upload-at-a-time rule, the global brake, `uploads_enabled`, moderation and comment limits. Admin uploads reserve 0 seconds and do not touch the counters.
 * Technical ceilings still apply to the admin: 60 min and 5 GB per video (5 GB is the S3 maximum for a single POST).
 
 ## 3. Reservation
@@ -68,7 +69,15 @@ VALUES (:video_id, :user_id, :title, :description, 900, :day);
 
 **Lock order, always:** video, user, day counter, month counter. Keeping it the same everywhere avoids deadlocks.
 
-The presigned POST lasts 15 min. If an upload fails, the owner can request a new permission for the **same** video during the first hour. That does not use another slot. There is no "cancel upload" action: a cancelled permission would still work in S3 and would produce a conversion nobody counted.
+Three different times apply to an upload, all counted from the creation of the video except the first:
+
+| Time | Value | Meaning |
+|---|---|---|
+| Permission expiry | 15 min after signing | S3 accepts the start of an upload until then |
+| Retry window | 1 h | The owner can request a new permission for the **same** video, without using another slot |
+| Upload deadline | 2 h | The object must be in S3 by then; this is the signed value of section 5.2, and it does not change when a new permission is issued |
+
+There is no "cancel upload" action: a cancelled permission would still work in S3 and would produce a conversion nobody counted.
 
 ## 4. Settlement
 
@@ -86,8 +95,8 @@ If a video marked `FAILED` later completes, it becomes `READY` but is not settle
 
 ### Cleanup job
 Runs every 10 min in the backend.
-* `UPLOADING` past its upload deadline (2 h after creation) plus 10 min: check whether `raw/{videoId}.mp4` exists. If it does not, mark `FAILED` / `UPLOAD_EXPIRED` and release the slot. If it does, the upload completed but was never processed: mark `FAILED` / `STUCK` and keep the slot.
-* `PROCESSING` for more than 2 h: mark `FAILED` / `STUCK`.
+* `UPLOADING` past its upload deadline (section 3) plus 10 min: check whether `raw/{videoId}.mp4` exists. If it does not, mark `FAILED` / `UPLOAD_EXPIRED` and release the slot. If it does, the upload completed but was never processed: mark `FAILED` / `STUCK` and keep the slot.
+* `PROCESSING` for more than 2 h, measured from `processing_started_at`: mark `FAILED` / `STUCK`.
 
 ## 5. Requirements for the worker pipeline (D5)
 
@@ -104,10 +113,9 @@ Points 2 and 3 use fixed `x-amz-meta-*` fields in the POST policy, which the bro
 * A video from a non-admin account starts as `PENDING`. It is public only when it is `READY` **and** `APPROVED`.
 * While `PENDING`, only its owner and the admin see it in the application.
 * The admin approves or rejects. Rejecting deletes the converted files from S3 and does not return the slot.
-* Editing the title or description of an approved video sends it back to `PENDING`. Otherwise someone could get a harmless video approved and then change its text.
+* Rejection is final, because the files no longer exist.
+* Editing the title or description does not change the moderation status.
 * Comments are published immediately. The admin can delete any of them.
-
-**Accepted risk.** Converted files are served by CloudFront without signed URLs. Someone who has the exact URL of a `PENDING` video can play it. The URL contains a random UUID, so it cannot be guessed, but its owner could share it.
 
 ## 7. Comments (Phase 8)
 

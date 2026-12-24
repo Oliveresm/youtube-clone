@@ -34,50 +34,55 @@ A design session with the user before any backend or frontend code. Output goes 
 ### Decisions taken
 These decisions are recorded here until D7 moves them into the documents that own them. Until then, where the architecture or requirements documents disagree with this list, this list is the latest decision.
 
-1. **Transcoder.** FFmpeg on Fargate Spot, one task per video (replaces MediaConvert). Output: HLS 360p and 720p, plus a thumbnail. Maximum file size 1 GB, enforced by S3 with `content-length-range` in the presigned POST. Maximum duration 10 min, validated with ffprobe, which also checks that the file is a valid video; reject the video if either check fails (limits to be confirmed in D1). Retries through SQS: 3 attempts, then DLQ.
+1. **Transcoder.** FFmpeg on Fargate Spot, one task per video (replaces MediaConvert). Output: HLS 360p and 720p, plus a thumbnail. Maximum file size 1 GB, enforced by S3 with `content-length-range` in the presigned POST. Maximum duration 15 min, validated with ffprobe, which also checks that the file is a valid video; reject the video if either check fails. Retries through SQS: 3 attempts, then DLQ.
 2. **Limits.**
    * Upload slots: 3 uploads per account, for the account's lifetime. Deleting a video does not return the slot. The slot is released only if the upload never completed; it is **not** released if the conversion fails (whether ffprobe rejects it or the conversion fails later).
-   * Global brake on processed minutes: 120 per day and 600 per month. 10 min are reserved when the upload permission is signed. Settlement:
-     * ffprobe rejects the video before converting: the 10 min are returned.
+   * Global brake on processed minutes: 120 per day and 600 per month. 15 min are reserved when the upload permission is signed. Settlement:
+     * ffprobe rejects the video before converting: the 15 min are returned.
      * The conversion fails while running: nothing is returned (the compute was spent).
-     * The conversion succeeds: the difference between 10 min and the real duration is returned.
-   * When a limit is exceeded: HTTP 429 "demo limit reached".
-   * Admin account: identified by its Firebase UID in non-versioned configuration, exempt from all limits.
+     * The conversion succeeds: the difference between 15 min and the real duration is returned.
+   * When a check fails, the status and error code are the ones in the table of `docs/limits-and-abuse.md` §2 (not always 429; for example 503 `UPLOADS_DISABLED`, 409 `UPLOAD_IN_PROGRESS`, 429 `DEMO_LIMIT_REACHED`).
+   * Admin account: identified by its Firebase UID in non-versioned configuration. Its exemptions and the technical ceilings that still apply to it are in `docs/limits-and-abuse.md` §2.
    * Global switch `uploads_enabled`.
 3. **Login.** Google only, with a verified email. Per-user flag `can_upload`.
-4. **Product.** Watching videos needs no login. Every `READY` video is public. Owners can delete their videos and edit their title and description. Thumbnail in the video list. View counter. Likes/dislikes and comments need an account (comment limits defined in D6). Likes, dislikes and comments are designed in D2 and D1 but built last, in Phase 8.
+4. **Product.** Watching videos needs no login. A video from another user (non-admin account) is public only when it is `READY` and approved by the admin. Owners can delete their videos and edit their title and description. The admin can delete any video. Thumbnail in the video list. View counter. Likes/dislikes and comments need an account (comment limits defined in D6). Likes, dislikes and comments are designed in D2 and D1 but built last, in Phase 8.
 5. **Region.** Stays `us-east-1`.
 6. **Future recommender** (trained on the user's PC). Store timestamped events (views, likes, comments). Anonymize them on export; the export mechanism is a note for Phase 4.
 
 ### Deliverables (in this order)
 **D6** `docs/limits-and-abuse.md`
-- [ ] Upload slots per account and when a slot is released (decision 2).
-- [ ] Global minute brake: reservation at signing, settlement in each outcome, daily and monthly reset.
-- [ ] 429 response and its message.
-- [ ] Admin exemption by Firebase UID (where the config lives, never committed).
-- [ ] `uploads_enabled` switch and per-user `can_upload` flag: where they live and who changes them.
-- [ ] Comment limits.
-- [ ] Concurrency: how simultaneous requests cannot exceed slots or minutes.
+- [x] Upload slots per account and when a slot is released (decision 2).
+- [x] Global minute brake: reservation at signing, settlement in each outcome, daily and monthly reset.
+- [x] 429 response and its message.
+- [x] Admin exemption by Firebase UID (where the config lives, never committed).
+- [x] `uploads_enabled` switch and per-user `can_upload` flag: where they live and who changes them.
+- [x] Comment limits.
+- [x] Concurrency: how simultaneous requests cannot exceed slots or minutes.
 
 **D2** `docs/data-model.md`
-- [ ] Tables: users (including `can_upload`), videos (state columns, title, description, thumbnail, view count), upload slots, minute reservations and counters.
-- [ ] Timestamped event table(s) for views, likes and comments (decision 6).
-- [ ] Phase 8 tables: likes/dislikes and comments (designed here, built in Phase 8).
-- [ ] Indexes and constraints.
-- [ ] Migrations approach.
+- [x] Tables: users (including `can_upload`), videos (state columns, title, description, thumbnail, view count), upload slots, minute reservations and counters.
+- [x] Timestamped event table(s) for views, likes and comments (decision 6).
+- [x] Phase 8 tables: likes/dislikes and comments (designed here, built in Phase 8).
+- [x] Indexes and constraints.
+- [x] Migrations approach.
 
 **D1** `docs/api-contract.md`
-- [ ] Endpoints, request/response shapes and error format (including the 429).
-- [ ] Auth behavior: public endpoints (watch, list) and authenticated ones.
-- [ ] Upload flow (presigned POST), confirming the 10 min / 1 GB limits.
-- [ ] Status values.
-- [ ] Phase 8 endpoints: likes/dislikes and comments (designed here, built in Phase 8).
+- [x] Endpoints, request/response shapes and error format (including the 429).
+- [x] Auth behavior: public endpoints (watch, list) and authenticated ones.
+- [x] Upload flow (presigned POST), confirming the 15 min / 1 GB limits.
+- [x] Status values.
+- [x] Phase 8 endpoints: likes/dislikes and comments (designed here, built in Phase 8).
 
 **D5** `docs/worker-contract.md`
 - [ ] Worker input (message format) and output (HLS 360p/720p, thumbnail, paths in S3).
 - [ ] ffprobe validation and what the worker reports in each outcome (rejected, failed, succeeded, real duration).
 - [ ] Retries: 3 attempts, then DLQ.
 - [ ] **Open question:** if the Lambda calls RunTask and returns successfully, SQS deletes the message, so a later Spot interruption is not retried on its own. D5 must define who detects the dead task, who relaunches it, and where the 3 attempts are counted.
+- [ ] One conversion per video: repeated S3 events for the same `videoId` must not start more conversions (`docs/limits-and-abuse.md` §5.1).
+- [ ] Late uploads are ignored: objects that arrive after the signed upload deadline are not converted (§5.2).
+- [ ] Duration limit per video: the worker enforces the signed maximum duration (15 min, or 60 for the admin) without database access (§5.3).
+- [ ] Message types sent to the backend: `PROCESSING_STARTED`, `TRANSCODE_COMPLETE` and `TRANSCODE_ERROR` (the names already used in arch §5.1 and §6).
+- [ ] Confirm the output file names used in `docs/api-contract.md` §3: `videos/{videoId}/master.m3u8` and `videos/{videoId}/thumbnail.jpg`.
 
 **D3** `docs/frontend-spec.md`
 - [ ] Pages and flows: public list and watch (no login), Google login, upload, own videos (edit, delete).
@@ -90,7 +95,10 @@ These decisions are recorded here until D7 moves them into the documents that ow
 
 **D7** Update the owning documents (only after D1 to D6 are approved)
 - [ ] Arch §5 and §6: MediaConvert → Fargate Spot worker; remove the MediaConvert EventBridge rules and the MediaConvert role; the dispatcher Lambda needs `ecs:RunTask` on the worker task definition and `iam:PassRole` limited to the worker's task role and execution role; add ECR and the worker task definition.
-- [ ] Requirements §3.2: byte quota → upload slots and processed minutes.
+- [ ] Arch §8, presigned POST: it lasts 15 min (not "e.g. 5 minutes"), and its policy includes the `x-amz-meta-*` fields of `docs/limits-and-abuse.md` §5.
+- [ ] Arch §8, backend task role: add `s3:GetObject` on `raw-videos/raw/*`, `s3:ListBucket` on the raw bucket, `s3:DeleteObject` on the processed bucket, and `s3:ListBucket` on the processed bucket (to find the files of each video).
+- [ ] Arch §5.2 step 7 and §6: replace the 2-hour cron with the cleanup job of `docs/limits-and-abuse.md` §4.
+- [ ] Requirements: add moderation; remove the byte quota, the release of the reservation on `FAILED`, "duration is not enforced" and the 500 MB limit (replaced by upload slots and processed minutes).
 - [ ] Move the "Decisions taken" above into the documents that own them, and remove that list from this file.
 
 *Done when:* the user approves D1 to D6, D7 is applied, and `AGENTS.md` has real commands instead of "TBD".
@@ -108,7 +116,7 @@ These decisions are recorded here until D7 moves them into the documents that ow
 *Done when:* tests cover duplicate messages, out-of-order messages, `COMPLETE` after `FAILED`, and no downgrade from `READY`.
 
 **T3.4 Upload endpoint with quota** (`docs/limits-and-abuse.md` (D6), requirements §3.2 after D7; presigned POST per arch §8, reusing the approach validated in `spikes/spike2-java`).
-*Done when:* tests show concurrent requests cannot exceed the upload slots or the minute brake, the slot is **not** released on `FAILED` and is released only if the upload never completed, and the reserved minutes are settled as in Phase 2 decision 2.
+*Done when:* tests show concurrent requests cannot exceed the upload slots or the minute brake, the slot is **not** released on `FAILED` and is released only if the upload never completed, and the reserved minutes are settled as in Phase 2 decision 2. The signed `x-amz-meta-*` fields of the POST policy (upload deadline and maximum duration, D6 §5) are validated: S3 rejects a POST that omits or changes them.
 
 **T3.5 Metadata endpoints.** Create/update title and description, list videos, get video with status and playback URL.
 *Done when:* ownership is enforced by user id, with tests.
@@ -144,7 +152,7 @@ Build modules incrementally; the user applies and verifies each one. Details are
 
 ## Phase 5: Transcoding pipeline: TODO
 **Pending (from Phase 2):**
-* Spike 6: FFmpeg on Fargate Spot with a real 10-minute video, measuring time and cost, **before** building the worker.
+* Spike 6: FFmpeg on Fargate Spot with a real 15-minute video, measuring time and cost, **before** building the worker.
 * Prevent duplicate conversions from repeated S3 events.
 * Verify the CloudWatch alarm → SNS email path.
 
