@@ -6,7 +6,7 @@ HTTP contract between the frontend and the backend. Limits and their reasons are
 
 * Base path: `/api`, same domain as the site. JSON in `camelCase`, dates in ISO 8601 UTC, ids are UUIDs.
 * **Auth.** `Authorization: Bearer <Firebase ID token>`. Access levels: **Public** (no token needed), **User** (Google account with verified email), **Owner** (the user who uploaded the video) and **Admin**.
-* A public endpoint also accepts a token. An expired or invalid token returns 401 even there, so the frontend refreshes it or leaves it out.
+* A public endpoint also accepts a token. An expired or invalid token returns 401 even there, so the frontend refreshes it or leaves it out. A valid token of an account that is not Google or has no verified email is treated there as no token; 403 `EMAIL_NOT_VERIFIED` appears only on endpoints that need a user.
 * A video the caller is not allowed to see returns 404, never 403, so its existence is not revealed. Changing someone else's **public** video returns 403.
 * **Pagination.** `?limit=` (default 20, maximum 50) and `?cursor=`. Responses are `{ "items": [], "nextCursor": null }`. The cursor is opaque; `null` means there are no more pages.
 

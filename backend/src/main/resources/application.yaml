@@ -16,6 +16,14 @@ management:
       exposure:
         include: health
 
+app:
+  auth:
+    firebase-project-id: ${FIREBASE_PROJECT_ID}
+    # Separated by commas. Empty means that nobody is admin.
+    admin-firebase-uids: ${ADMIN_FIREBASE_UIDS:}
+    # Public keys that sign Firebase ID tokens. Tests point this to a local server.
+    jwk-set-uri: https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com
+
 ---
 # Defaults for the services of compose.yaml; environment variables still win.
 spring:
@@ -26,3 +34,8 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5434/youtube_clone}
     username: ${DB_USERNAME:youtube_clone}
     password: ${DB_PASSWORD:local}
+
+app:
+  auth:
+    # Placeholder: real tokens are rejected until FIREBASE_PROJECT_ID is set.
+    firebase-project-id: ${FIREBASE_PROJECT_ID:youtube-clone-local}

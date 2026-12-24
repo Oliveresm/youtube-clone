@@ -108,7 +108,7 @@ A design session with the user before any backend or frontend code. Output goes 
 Spring Cloud AWS is not added here (see T3.6).
 *Done when:* the app starts locally with `backend/compose.yaml` and `/api/actuator/health` is UP.
 
-**T3.2 JWT validation** (arch §8).
+**T3.2 JWT validation: DONE.** (arch §8)
 *Done when:* tests reject wrong issuer, wrong audience and bad signature.
 
 **T3.3 Data model and state machine** (`docs/data-model.md` §3 and §4).

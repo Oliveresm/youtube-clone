@@ -7,22 +7,20 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers
-@SpringBootTest(
-        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"spring.security.user.name=test", "spring.security.user.password=test"})
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ApplicationTests {
 
     @Container
@@ -37,6 +35,11 @@ class ApplicationTests {
     @Autowired
     private Flyway flyway;
 
+    @DynamicPropertySource
+    static void firebase(DynamicPropertyRegistry registry) {
+        FirebaseTokens.configure(registry);
+    }
+
     @Test
     void healthIsUpWithoutSignIn() throws Exception {
         HttpResponse<String> response = send(request("/api/actuator/health"));
@@ -48,10 +51,8 @@ class ApplicationTests {
     @Test
     void otherActuatorEndpointsAreNotExposed() throws Exception {
         // Signed in, so a 404 means "not exposed" and not "access denied"
-        String credentials = Base64.getEncoder().encodeToString("test:test".getBytes(StandardCharsets.UTF_8));
-
         HttpResponse<String> response =
-                send(request("/api/actuator/env").header("Authorization", "Basic " + credentials));
+                send(request("/api/actuator/env").header("Authorization", "Bearer " + FirebaseTokens.user()));
 
         assertThat(response.statusCode()).isEqualTo(404);
     }
