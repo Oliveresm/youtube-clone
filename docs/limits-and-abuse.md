@@ -93,6 +93,8 @@ Each reservation is settled exactly once: lock the video row, and act only if `c
 
 If a video marked `FAILED` later completes, it becomes `READY` but is not settled again.
 
+A video that reserved 0 seconds (admin) took no slot and no time, so its settlement only sets `charged_seconds` to 0: it releases no slot and does not touch the counters, which may not even exist.
+
 ### Cleanup job
 Runs every 10 min in the backend, the first time 10 min after it starts, so that pending messages are read first.
 * `UPLOADING` past its upload deadline (section 3) plus 10 min: mark `FAILED` / `UPLOAD_EXPIRED` and release the slot. A video leaves `UPLOADING` as soon as its file is accepted, so there is no need to look in S3.

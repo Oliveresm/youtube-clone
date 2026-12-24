@@ -107,7 +107,9 @@ CREATE INDEX events_user_video ON events (user_id, video_id, occurred_at DESC);
 | From | To | Trigger |
 |---|---|---|
 | `UPLOADING` | `PROCESSING` | Message `PROCESSING_STARTED`: the file was accepted and is waiting or converting |
-| `UPLOADING`, `PROCESSING` | `FAILED` | Message `TRANSCODE_ERROR`, or the cleanup job |
+| `UPLOADING`, `PROCESSING` | `FAILED` | Message `TRANSCODE_ERROR` |
+| `UPLOADING` | `FAILED` (`UPLOAD_EXPIRED`) | Cleanup job. Never from `PROCESSING`: the upload was accepted in the meantime, so its slot must not be released |
+| `PROCESSING` | `FAILED` (`STUCK`) | Cleanup job |
 | `UPLOADING`, `PROCESSING`, `FAILED` | `READY` | Message `TRANSCODE_COMPLETE` (clears `failure_reason`) |
 
 `READY` is final. Every change is an `UPDATE` that names the allowed previous states in its `WHERE`, so repeated or out-of-order messages change 0 rows and are ignored.
