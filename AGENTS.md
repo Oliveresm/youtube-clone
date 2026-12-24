@@ -13,6 +13,7 @@ Each fact lives in exactly one file. Read the relevant one **before** writing co
 * `docs/data-model.md` (D2): the PostgreSQL schema, video state transitions and migrations. Read it before writing a migration, an entity or any query that changes video state.
 * `docs/api-contract.md` (D1): the HTTP contract between frontend and backend (endpoints, access levels, video object, upload flow, error codes). Read it before writing or calling any endpoint.
 * `docs/worker-contract.md` (D5): how an upload becomes a playable video (dispatcher Lambda, `jobs` queue, FFmpeg worker, validation, output keys, status messages, worker AWS resources and permissions). Read it before implementing the dispatcher, the worker, the status consumer or the pipeline infrastructure.
+* `docs/frontend-spec.md` (D3): the frontend stack, pages, flows, session handling, error texts, theme and hosting of the build. Read it before writing any frontend code.
 
 Every new document goes in `docs/`. The repository root holds only `AGENTS.md`, `CLAUDE.md` and `README.md`.
 
@@ -20,12 +21,7 @@ If something is undefined, ambiguous, or two documents conflict: **ask the user.
 If a design decision changes, update the one file that owns it in the same change.
 
 ## Not yet defined (ask before assuming)
-These are intentionally open. Do not make these decisions on your own:
-
-* Frontend pages, UX flows and component structure.
-* Backend build tool, package structure and test tooling.
-
-When these get defined they will live in `docs/` and this section will be updated.
+Nothing is intentionally open right now. Anything not covered by `docs/` or this file is undefined: ask the user before deciding it.
 
 ## Hard rules
 * **Never run commands that create, change or delete AWS resources** (`tofu apply`, `tofu destroy`, `aws ... create/delete/put/update`, etc.). Allowed: `tofu init`, `tofu fmt`, `tofu validate`, `tofu plan`, and read-only AWS CLI commands (`describe`/`list`/`get`, `sts get-caller-identity`). Show the plan summary and let the user apply. **No exceptions**: not even if the user asks in chat or it seems necessary to finish the task. If an apply, import or destroy is needed, stop and give the user the exact command to run themselves.
@@ -44,10 +40,10 @@ When these get defined they will live in `docs/` and this section will be update
 ```
 infra/bootstrap/    state bucket, OIDC provider, CI roles, Budget (applied manually once, never destroyed with the app)
 infra/main/         application infrastructure (the stack that `tofu destroy` removes)
-backend/            Spring Boot
-frontend/           Next.js static export
-lambda/             dispatcher Lambda that queues jobs and launches the worker
-worker/             worker container with FFmpeg
+backend/            Spring Boot (Java 17, Maven)
+frontend/           React + TypeScript single-page app built with Vite
+lambda/             dispatcher Lambda that queues jobs and launches the worker (Python)
+worker/             worker container with FFmpeg (Python)
 docs/               project documents (architecture, requirements, implementation plan, later specs)
 spikes/             validated experiments, reference only: do not modify
 ```
@@ -65,5 +61,34 @@ The architecture document has the full list and rationale. The ones that most of
 * Stack: see `docs/requirements.md` section 2. AWS provider `~> 5.0`, region `us-east-1`. Repository and CI identity: architecture section 7.
 * Infra commands (inside `infra/<stack>`): `tofu init`, `tofu fmt -check`, `tofu validate`, `tofu plan`.
 * Backend config: `infra/bootstrap` uses a partial S3 backend, so its init needs the bucket: `tofu init -backend-config="bucket=youtube-clone-<account-id>"` (get the account ID with `aws sts get-caller-identity`). `infra/main` will use its own key, `main/terraform.tfstate`, in the same bucket.
-* Backend and frontend commands: TBD.
 * Reply to the user in **Spanish**. Code, comments, commit messages and documentation in **English**.
+
+## Build and test (D4)
+These commands work once each folder exists. Run them from inside the folder.
+
+**`backend/`**: Java 17 (the same version as `spikes/spike2-java`), Spring Boot, Maven through the wrapper (`mvnw`; on Windows `.\mvnw.cmd`). Never require a global Maven.
+* Tests: JUnit 5, and Testcontainers with PostgreSQL for anything that touches the database. **Docker must be running.**
+* Packages by feature, under the base package `com.oliveresm.youtubeclone`: `user`, `video`, `moderation`, `usage`, `messaging`, `config`.
+* `./mvnw test`: unit and Testcontainers tests.
+* `./mvnw verify`: full build with all tests.
+* `./mvnw spring-boot:run`: run locally on `localhost:8080`.
+
+**`frontend/`**: React, TypeScript and Vite, with npm (`frontend-spec.md` §1).
+* Tests: Vitest and Testing Library.
+* `npm ci`: install exact dependencies from the lockfile.
+* `npm run dev`: Vite dev server, forwarding `/api` to `localhost:8080`.
+* `npm test`: run the Vitest suite once.
+* `npm run build`: type-check and build the static files.
+
+**`lambda/`**: Python 3.13, tests with pytest.
+* `python -m pytest`
+
+**`worker/`**: Python 3.13, tests with pytest. The tests run **inside the worker container**, which includes FFmpeg; do not rely on an FFmpeg installed on the host.
+* The `Dockerfile` has three stages, in this order:
+  * `base`: Python, FFmpeg, the dependencies and the worker code.
+  * `test`: `FROM base`; adds pytest and the tests. Its default command runs pytest.
+  * `final`: `FROM base`; defines the worker `ENTRYPOINT`. It is the last stage and contains neither pytest nor the tests.
+* The `ENTRYPOINT` is defined only in `final`.
+* `docker build --target test -t youtube-clone-worker-test .`: build the test image.
+* `docker run --rm youtube-clone-worker-test`: run the tests.
+* `docker build -t youtube-clone-worker .`: build the final image.

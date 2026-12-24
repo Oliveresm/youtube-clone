@@ -110,7 +110,7 @@ Response 201:
 1. Accept only MP4 files. Read duration and size, and warn before calling the API if they exceed the limits given by `GET /me`.
 2. Call `POST /videos`.
 3. Send `multipart/form-data` to `upload.url` with **every** field unchanged and the file **last**. The Firebase token is never sent to S3. S3 answers 2xx on success.
-4. Poll `GET /videos/{id}` every 10 s until `READY` or `FAILED`. There is no "upload finished" call: the backend learns it from the queue.
+4. Go to "My videos" and poll `GET /me/videos` every 10 s while any video is `UPLOADING` or `PROCESSING`. There is no "upload finished" call: the backend learns it from the queue.
 
 If the upload is interrupted, call `POST /videos/{id}/upload-permission`. It returns only the `upload` object, uses no slot, and works while the video is `UPLOADING` and before `uploadRetryUntil`; otherwise 409 `UPLOAD_WINDOW_CLOSED`. After a 409 `UPLOAD_IN_PROGRESS`, the unfinished video is in `GET /me/videos`.
 
@@ -142,7 +142,7 @@ If the upload is interrupted, call `POST /videos/{id}/upload-permission`. It ret
 
 ## 6. Admin
 
-**`GET /admin/videos?moderation=PENDING`** lists `READY` videos with that moderation status, oldest first. It accepts `PENDING` (default), `APPROVED` or `REJECTED`.
+**`GET /admin/videos?moderation=PENDING`** lists `READY` videos with that moderation status, oldest first. It accepts `PENDING` (default), `APPROVED` or `REJECTED`. Each video also carries `ownerCanUpload`, so the interface can show whether its owner is blocked.
 
 **`PUT /admin/videos/{id}/moderation`** with `{ "status": "APPROVED" }` or `{ "status": "REJECTED" }` returns the video. An approved video can be rejected later. Errors: 409 `VIDEO_NOT_READY`, and 409 `MODERATION_FINAL` when approving a rejected video.
 

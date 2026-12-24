@@ -85,15 +85,15 @@ These decisions are recorded here until D7 moves them into the documents that ow
 - [x] Confirm the output file names used in `docs/api-contract.md` §3: `videos/{videoId}/master.m3u8` and `videos/{videoId}/thumbnail.jpg`.
 
 **D3** `docs/frontend-spec.md`
-- [ ] Pages and flows: public list and watch (no login), Google login, upload, own videos (edit, delete).
-- [ ] Components, and how the app calls the API.
-- [ ] Phase 8 UI (likes/dislikes, comments) marked as later.
+- [x] Pages and flows: public list and watch (no login), Google login, upload, own videos (edit, delete).
+- [x] Components, and how the app calls the API.
+- [x] Phase 8 UI (likes/dislikes, comments) marked as later.
 
 **D4** Build tool and tests, recorded in `AGENTS.md`
-- [ ] Backend build tool (Maven or Gradle), test tooling and package structure.
-- [ ] Frontend and worker build and test commands.
+- [x] Backend build tool (Maven or Gradle), test tooling and package structure.
+- [x] Frontend and worker build and test commands.
 - [x] Dispatcher and worker language: Python with `boto3` (`docs/worker-contract.md`).
-- [ ] Dispatcher and worker test tooling.
+- [x] Dispatcher and worker test tooling.
 
 **D7** Update the owning documents (only after D1 to D6 are approved)
 - [ ] Arch §5 and §6: MediaConvert → Fargate Spot worker (`docs/worker-contract.md`); remove the MediaConvert EventBridge rules and the MediaConvert role; add ECR and the worker task definition. Add the `jobs` queue (visibility 5 min, `maxReceiveCount` 3) with its DLQ and DLQ alarm, next to the existing `status` queue. The dispatcher Lambda has two triggers: the S3 `ObjectCreated` event on `raw/` and an EventBridge schedule every 5 min. The dispatcher role and the worker task role get exactly the permissions of `docs/worker-contract.md` §7, nothing else (this replaces the Lambda IAM in arch §5.2 step 2).
@@ -108,6 +108,12 @@ These decisions are recorded here until D7 moves them into the documents that ow
 - [ ] Requirements §3.3: replace "more than 2 hours" with a reference to `docs/limits-and-abuse.md` §4.
 - [ ] Requirements §4.1: clarify that "single task" refers to the API service.
 - [ ] Requirements, acceptance check 6: replace it with the tests of `docs/worker-contract.md` §8.
+- [ ] Arch §4, `frontend-hosting`: replace "Next.js static export" with the React + TypeScript + Vite single-page build of `docs/frontend-spec.md` §1. Remove the Next.js config line (`output: 'export'`, `trailingSlash: true`); the video page is `/watch?v=<id>` (no trailing slash).
+- [ ] Arch §4, CloudFront Function: replace the per-directory rewrite (append `index.html` to `/`, append `/index.html` to extensionless paths) with the rule of `docs/frontend-spec.md` §6: any path whose last segment has no file extension, `/` included, is rewritten to `/index.html`; paths with an extension are not rewritten.
+- [ ] Arch §4, development CORS: the local development origin is `http://localhost:5173` (the Vite default port, `docs/frontend-spec.md` §6), not `http://localhost:3000`, in both the `raw-videos` bucket CORS and the CloudFront Response Headers Policy.
+- [ ] Requirements §2, frontend: replace "Next.js (React), Tailwind CSS, TypeScript, static export" with React, TypeScript and Vite (single-page app), plain CSS with CSS Modules (`docs/frontend-spec.md` §1). The video route is `/watch?v=<id>`.
+- [ ] Requirements §3.4: the player is `hls.js` (drop "or `video.js`").
+- [ ] Requirements, acceptance check 3: `/watch/?v=<id>` becomes `/watch?v=<id>`.
 - [ ] Requirements: add moderation; remove the byte quota, the release of the reservation on `FAILED`, "duration is not enforced" and the 500 MB limit (replaced by upload slots and processed minutes).
 - [ ] Move the "Decisions taken" above into the documents that own them, and remove that list from this file.
 
@@ -176,10 +182,10 @@ Build modules incrementally; the user applies and verifies each one. Details are
 
 ## Phase 6: Frontend: TODO
 Depends on `docs/frontend-spec.md` (D3).
-**T6.1 Skeleton.** Next.js static export, `trailingSlash: true`, Tailwind, TypeScript.
+**T6.1 Skeleton.** React, TypeScript and Vite single-page app, plain CSS with CSS Modules (`docs/frontend-spec.md` §1).
 **T6.2 Auth.** Firebase login and token attached to API calls. (User: add the CloudFront domain to Firebase authorized domains.)
 **T6.3 Upload flow.** Request upload, POST to S3, show status updates.
-**T6.4 Library and player.** Video list, metadata editing, `/watch/?v=<id>` with hls.js.
+**T6.4 Library and player.** Video list, metadata editing, `/watch?v=<id>` with hls.js.
 *Done when:* the full flow works in the browser through CloudFront: log in, upload, wait for `READY`, play.
 
 ---
