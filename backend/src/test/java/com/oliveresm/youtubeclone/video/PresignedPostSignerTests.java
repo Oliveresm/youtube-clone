@@ -72,7 +72,7 @@ class PresignedPostSignerTests {
                 Duration.ofMinutes(15), Duration.ofHours(1), Duration.ofHours(2));
         return new PresignedPostSigner(
                         StaticCredentialsProvider.create(credentials),
-                        new AwsProperties("us-east-1", "test-raw"),
+                        new AwsProperties("us-east-1", "test-raw", "test-processed"),
                         properties,
                         JsonMapper.builder().build())
                 .sign(

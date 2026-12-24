@@ -24,6 +24,14 @@ public class UploadSlots {
                 .single();
     }
 
+    /** For display only: it can change right after. */
+    Usage usage(UUID userId) {
+        return jdbc.sql("SELECT can_upload, upload_slots_used AS slots_used FROM users WHERE id = :id")
+                .param("id", userId)
+                .query(Usage.class)
+                .single();
+    }
+
     /**
      * Locks the user until the end of the transaction, so the reservations of one account run one at a time. The
      * caller must hold no counter.
@@ -58,4 +66,6 @@ public class UploadSlots {
                 .param("id", userId)
                 .update();
     }
+
+    record Usage(boolean canUpload, int slotsUsed) {}
 }

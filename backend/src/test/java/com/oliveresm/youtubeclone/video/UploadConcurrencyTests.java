@@ -7,13 +7,6 @@ import com.oliveresm.youtubeclone.config.ApiError;
 import com.oliveresm.youtubeclone.config.ApiException;
 import com.oliveresm.youtubeclone.video.UploadReservation.NewVideo;
 import java.net.http.HttpResponse;
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Statement;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -53,7 +46,7 @@ class UploadConcurrencyTests extends UploadTestBase {
         String token = token(UID);
 
         List<Future<HttpResponse<String>>> requests;
-        try (Blocker blocker = new Blocker("SELECT 1 FROM users FOR UPDATE")) {
+        try (Blocker blocker = new Blocker(postgres, "SELECT 1 FROM users FOR UPDATE")) {
             requests = start(20, i -> () -> create(token));
             // They have passed the first checks and wait to reserve
             blocker.waitForBlocked(POOL_SIZE);
@@ -103,7 +96,7 @@ class UploadConcurrencyTests extends UploadTestBase {
 
         List<Future<HttpResponse<String>>> requests;
         // An unfinished insert of the same user makes all of them wait at the same point
-        try (Blocker blocker = new Blocker("INSERT INTO users (firebase_uid, display_name) VALUES ('uid', 'x')")) {
+        try (Blocker blocker = new Blocker(postgres, "INSERT INTO users (firebase_uid, display_name) VALUES ('uid', 'x')")) {
             requests = start(20, i -> () -> create(token));
             blocker.waitForBlocked(POOL_SIZE);
         }
@@ -120,7 +113,7 @@ class UploadConcurrencyTests extends UploadTestBase {
         UUID previous = insertReservedVideo(insertUser(UID, 1));
 
         Future<Boolean> settlement;
-        try (Blocker blocker = new Blocker("SELECT 1 FROM users FOR UPDATE")) {
+        try (Blocker blocker = new Blocker(postgres, "SELECT 1 FROM users FOR UPDATE")) {
             settlement = threads.submit(() -> states.uploadExpired(previous));
             blocker.waitForBlocked(1);
 
@@ -145,7 +138,7 @@ class UploadConcurrencyTests extends UploadTestBase {
 
         Future<?> newUpload;
         Future<Boolean> settlement;
-        try (Blocker blocker = new Blocker("SELECT 1 FROM users FOR UPDATE")) {
+        try (Blocker blocker = new Blocker(postgres, "SELECT 1 FROM users FOR UPDATE")) {
             newUpload = threads.submit(() -> reservation.reserve(newVideo(user)));
             blocker.waitForBlocked(1);
             settlement = threads.submit(() -> states.uploadExpired(previous));
@@ -178,7 +171,7 @@ class UploadConcurrencyTests extends UploadTestBase {
         Future<Object> first;
         Future<Object> second;
         // Both already hold what comes before the counters
-        try (Blocker blocker = new Blocker("SELECT 1 FROM processing_usage FOR UPDATE")) {
+        try (Blocker blocker = new Blocker(postgres, "SELECT 1 FROM processing_usage FOR UPDATE")) {
             first = threads.submit(reservationFirst ? reserve : settle);
             blocker.waitForBlocked(1);
             second = threads.submit(reservationFirst ? settle : reserve);
@@ -223,46 +216,5 @@ class UploadConcurrencyTests extends UploadTestBase {
             codes.add(response.statusCode() == 201 ? "201" : read(response).path("code").asString(response.body()));
         }
         return codes;
-    }
-
-    /** Holds the locks of a statement until it is closed. Its connection is not one of the pool. */
-    private static class Blocker implements AutoCloseable {
-
-        private final Connection connection;
-        private final Statement statement;
-
-        Blocker(String sql) throws SQLException {
-            connection = DriverManager.getConnection(
-                    postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
-            connection.setAutoCommit(false);
-            statement = connection.createStatement();
-            statement.execute(sql);
-        }
-
-        void waitForBlocked(int count) throws Exception {
-            Instant limit = Instant.now().plus(Duration.ofSeconds(20));
-            while (blocked() < count) {
-                assertThat(Instant.now()).as("%s threads should be waiting", count).isBefore(limit);
-                Thread.sleep(20);
-            }
-        }
-
-        private int blocked() throws SQLException {
-            // The statistics are frozen inside a transaction
-            statement.execute("SELECT pg_stat_clear_snapshot()");
-            try (ResultSet result = statement.executeQuery("""
-                    SELECT count(*) FROM pg_stat_activity
-                     WHERE datname = current_database() AND wait_event_type = 'Lock'
-                    """)) {
-                result.next();
-                return result.getInt(1);
-            }
-        }
-
-        @Override
-        public void close() throws SQLException {
-            connection.rollback();
-            connection.close();
-        }
     }
 }

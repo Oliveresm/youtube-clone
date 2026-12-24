@@ -38,6 +38,24 @@ class UserAccounts {
         });
     }
 
+    /**
+     * Copies the profile of the token to the user. Writes, and so waits for a lock, only if something changed.
+     *
+     * @param name claim of the token, null if missing
+     * @param picture claim of the token, null if missing
+     */
+    Account update(CurrentUser user, String name, String picture) {
+        var updated = new Account(user.id(), displayName(name), picture);
+        if (!updated.equals(new Account(user.id(), user.displayName(), user.avatarUrl()))) {
+            jdbc.sql("UPDATE users SET display_name = :name, avatar_url = :avatar WHERE id = :id")
+                    .param("name", updated.displayName())
+                    .param("avatar", updated.avatarUrl())
+                    .param("id", updated.id())
+                    .update();
+        }
+        return updated;
+    }
+
     private Optional<Account> find(String firebaseUid) {
         return jdbc.sql("SELECT id, display_name, avatar_url FROM users WHERE firebase_uid = :uid")
                 .param("uid", firebaseUid)

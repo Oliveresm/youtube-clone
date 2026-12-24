@@ -14,6 +14,7 @@ public enum ApiError {
     NOT_FOUND(HttpStatus.NOT_FOUND, "It does not exist."),
     UPLOAD_IN_PROGRESS(HttpStatus.CONFLICT, "Another upload of this account is not finished."),
     UPLOAD_WINDOW_CLOSED(HttpStatus.CONFLICT, "This upload can no longer be retried."),
+    VIDEO_NOT_FINISHED(HttpStatus.CONFLICT, "This video is still being uploaded or converted."),
     VIDEO_TOO_LONG(HttpStatus.UNPROCESSABLE_CONTENT, "The video is too long."),
     FILE_TOO_LARGE(HttpStatus.UNPROCESSABLE_CONTENT, "The file is too large."),
     UPLOAD_SLOTS_EXHAUSTED(HttpStatus.TOO_MANY_REQUESTS, "This account has used all its uploads."),

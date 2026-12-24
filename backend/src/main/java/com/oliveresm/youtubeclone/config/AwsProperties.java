@@ -3,9 +3,12 @@ package com.oliveresm.youtubeclone.config;
 import java.util.regex.Pattern;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-/** @param rawBucket bucket that receives the uploaded files */
+/**
+ * @param rawBucket bucket that receives the uploaded files
+ * @param processedBucket bucket with the converted files
+ */
 @ConfigurationProperties("app.aws")
-public record AwsProperties(String region, String rawBucket) {
+public record AwsProperties(String region, String rawBucket, String processedBucket) {
 
     private static final Pattern REGION = Pattern.compile("[a-z]{2}(-[a-z]+)+-\\d");
     // Without dots, which break HTTPS in the address of the bucket
@@ -16,8 +19,13 @@ public record AwsProperties(String region, String rawBucket) {
         if (region == null || !REGION.matcher(region).matches()) {
             throw new IllegalArgumentException("AWS_REGION is missing or is not a valid region");
         }
-        if (rawBucket == null || !BUCKET.matcher(rawBucket).matches()) {
-            throw new IllegalArgumentException("RAW_BUCKET is missing or is not a valid bucket name");
+        requireBucket(rawBucket, "RAW_BUCKET");
+        requireBucket(processedBucket, "PROCESSED_BUCKET");
+    }
+
+    private static void requireBucket(String name, String variable) {
+        if (name == null || !BUCKET.matcher(name).matches()) {
+            throw new IllegalArgumentException(variable + " is missing or is not a valid bucket name");
         }
     }
 }

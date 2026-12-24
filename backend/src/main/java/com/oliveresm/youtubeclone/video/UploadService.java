@@ -9,11 +9,9 @@ import com.oliveresm.youtubeclone.user.CurrentUser;
 import com.oliveresm.youtubeclone.user.UploadSlots;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
 /** Upload permissions. The order of the checks is the one of docs/limits-and-abuse.md section 2. */
@@ -25,7 +23,7 @@ class UploadService {
     private final UploadReservation reservation;
     private final PresignedPostSigner signer;
     private final UploadProperties properties;
-    private final JdbcClient jdbc;
+    private final VideoQueries videos;
     private final Clock clock;
 
     UploadService(
@@ -34,14 +32,14 @@ class UploadService {
             UploadReservation reservation,
             PresignedPostSigner signer,
             UploadProperties properties,
-            JdbcClient jdbc,
+            VideoQueries videos,
             Clock clock) {
         this.settings = settings;
         this.uploadSlots = uploadSlots;
         this.reservation = reservation;
         this.signer = signer;
         this.properties = properties;
-        this.jdbc = jdbc;
+        this.videos = videos;
         this.clock = clock;
     }
 
@@ -76,26 +74,16 @@ class UploadService {
 
     /** New permission for the same video. It uses no slot and keeps the upload deadline. */
     UploadPermission renew(CurrentUser user, UUID videoId) {
-        UploadState video = jdbc.sql("""
-                        SELECT owner_id, created_at, status = 'UPLOADING' AS uploading,
-                               status = 'READY' AND moderation_status = 'APPROVED' AS visible_to_all
-                          FROM videos WHERE id = :id AND deleted_at IS NULL
-                        """)
-                .param("id", videoId)
-                .query(UploadState.class)
-                .optional()
-                .orElseThrow(() -> new ApiException(ApiError.NOT_FOUND));
-        if (!video.ownerId().equals(user.id())) {
-            // Only someone who can see the video learns that it exists
-            throw new ApiException(video.visibleToAll() || user.admin() ? ApiError.FORBIDDEN : ApiError.NOT_FOUND);
+        VideoResponse video = videos.visible(videoId, user);
+        if (!video.owner().id().equals(user.id())) {
+            throw new ApiException(ApiError.FORBIDDEN);
         }
         requireUploadsAllowed(user);
         Instant now = now();
-        Instant createdAt = video.createdAt().toInstant();
-        if (!video.uploading() || !now.isBefore(retryUntil(createdAt))) {
+        if (video.uploadRetryUntil() == null || !now.isBefore(video.uploadRetryUntil())) {
             throw new ApiException(ApiError.UPLOAD_WINDOW_CLOSED);
         }
-        return sign(videoId, createdAt, limits(user), now);
+        return sign(videoId, video.createdAt(), limits(user), now);
     }
 
     private void requireUploadsAllowed(CurrentUser user) {
@@ -129,10 +117,6 @@ class UploadService {
         return clock.instant().truncatedTo(ChronoUnit.MICROS);
     }
 
-    private Instant retryUntil(Instant createdAt) {
-        return createdAt.plus(properties.retryWindow());
-    }
-
     private VideoResponse response(UploadReservation.NewVideo video, CurrentUser user) {
         return new VideoResponse(
                 video.id(),
@@ -147,10 +131,8 @@ class UploadService {
                 VideoStatus.UPLOADING,
                 null,
                 user.admin() ? ModerationStatus.APPROVED : ModerationStatus.PENDING,
-                retryUntil(video.createdAt()));
+                video.createdAt().plus(properties.retryWindow()));
     }
 
     record CreatedUpload(VideoResponse video, UploadPermission upload) {}
-
-    record UploadState(UUID ownerId, OffsetDateTime createdAt, boolean uploading, boolean visibleToAll) {}
 }

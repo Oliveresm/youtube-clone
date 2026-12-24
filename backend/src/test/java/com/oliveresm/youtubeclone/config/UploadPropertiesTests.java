@@ -20,7 +20,8 @@ class UploadPropertiesTests {
     private final ApplicationContextRunner context = new ApplicationContextRunner()
             .withInitializer(new ConfigDataApplicationContextInitializer())
             .withUserConfiguration(TestConfig.class, AwsConfig.class)
-            .withPropertyValues("app.aws.region=us-east-1", "app.aws.raw-bucket=test-raw");
+            .withPropertyValues(
+                    "app.aws.region=us-east-1", "app.aws.raw-bucket=test-raw", "app.aws.processed-bucket=test-processed");
 
     @Test
     void defaultsAreTheLimitsOfTheDocuments() {
@@ -48,6 +49,8 @@ class UploadPropertiesTests {
         "app.uploads.deadline=500ms",
         "app.aws.raw-bucket=",
         "app.aws.raw-bucket=${RAW_BUCKET_NOT_SET}",
+        "app.aws.processed-bucket=",
+        "app.aws.processed-bucket=${PROCESSED_BUCKET_NOT_SET}",
         "app.aws.region="
     })
     void doesNotStartWithAnInvalidValue(String property) {

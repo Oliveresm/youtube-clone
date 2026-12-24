@@ -7,8 +7,8 @@ HTTP contract between the frontend and the backend. Limits and their reasons are
 * Base path: `/api`, same domain as the site. JSON in `camelCase`, dates in ISO 8601 UTC, ids are UUIDs.
 * **Auth.** `Authorization: Bearer <Firebase ID token>`. Access levels: **Public** (no token needed), **User** (Google account with verified email), **Owner** (the user who uploaded the video) and **Admin**.
 * A public endpoint also accepts a token. An expired or invalid token returns 401 even there, so the frontend refreshes it or leaves it out. A valid token of an account that is not Google or has no verified email is treated there as no token; 403 `EMAIL_NOT_VERIFIED` appears only on endpoints that need a user.
-* A video the caller is not allowed to see returns 404, never 403, so its existence is not revealed. Changing someone else's **public** video returns 403.
-* **Pagination.** `?limit=` (default 20, maximum 50) and `?cursor=`. Responses are `{ "items": [], "nextCursor": null }`. The cursor is opaque; `null` means there are no more pages.
+* A video the caller is not allowed to see returns 404, never 403, so its existence is not revealed. Changing someone else's **public** video returns 403. The admin can see every video that is not deleted, so an owner-only action on someone else's video returns them 403 in any state.
+* **Pagination.** `?limit=` (default 20, maximum 50) and `?cursor=`. Responses are `{ "items": [], "nextCursor": null }`. The cursor is opaque; `null` means there are no more pages. A `limit` outside 1 to 50 or an invalid cursor returns 400 `VALIDATION_FAILED`.
 
 ### Errors
 `application/problem+json` (Spring's `ProblemDetail`) plus a stable `code`. The frontend decides by `code`, never by the text.
@@ -136,11 +136,11 @@ Its errors, in order: 401 and 403 `EMAIL_NOT_VERIFIED`; 404 `NOT_FOUND`, or 403 
 ```
 `allowed` combines `uploadsEnabled` and `canUpload`. For the admin, `allowed` is always true, `slotsMax` is null, `maxDurationSeconds` is 3600 and `maxFileBytes` is 5368709120. `isAdmin` only decides what the interface shows; the backend checks every admin request.
 
-**`PATCH /videos/{id}`** accepts `title`, `description` or both, in any state, and returns the video. It does not change the moderation status.
+**`PATCH /videos/{id}`** accepts `title`, `description` or both, in any state, and returns the video. It does not change the moderation status. A `null` field counts as not sent, and a body without either field returns 400 `VALIDATION_FAILED`. Validation errors come before 404 and 403.
 
 **`DELETE /videos/{id}`** returns 204. While `UPLOADING` or `PROCESSING` it returns 409 `VIDEO_NOT_FINISHED`. The slot is not returned.
 
-**`POST /videos/{id}/views`** has no body and returns 204, also when the view is not counted (once per user and video every 30 min). The player calls it when playback starts. Only public videos count.
+**`POST /videos/{id}/views`** has no body and returns 204, also when the view is not counted (once per user and video every 30 min). The player calls it when playback starts. Only public videos count: for any other video, the owner and the admin get 204 without counting, and everyone else gets 404.
 
 ## 6. Admin
 

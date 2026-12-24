@@ -45,6 +45,8 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         // Public endpoints, one by one
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/videos", "/videos/{id}").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/videos/{id}/views").permitAll()
                         .requestMatchers("/admin/**").hasAuthority(ROLE_ADMIN)
                         .anyRequest().hasAuthority(ROLE_USER))
                 .oauth2ResourceServer(server -> server

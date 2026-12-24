@@ -31,6 +31,7 @@ app:
   aws:
     region: ${AWS_REGION}
     raw-bucket: ${RAW_BUCKET}
+    processed-bucket: ${PROCESSED_BUCKET}
   # docs/limits-and-abuse.md sections 1 to 3
   uploads:
     slots-per-account: 3
@@ -63,6 +64,7 @@ app:
     # Placeholder: real tokens are rejected until FIREBASE_PROJECT_ID is set.
     firebase-project-id: ${FIREBASE_PROJECT_ID:youtube-clone-local}
   aws:
-    # Placeholder: this profile signs with fake credentials, so S3 rejects its permissions.
+    # Placeholders: this profile signs with fake credentials, so S3 rejects its permissions, and deletes no files.
     region: ${AWS_REGION:us-east-1}
     raw-bucket: ${RAW_BUCKET:youtube-clone-local-raw}
+    processed-bucket: ${PROCESSED_BUCKET:youtube-clone-local-processed}
