@@ -116,7 +116,7 @@ If the upload is interrupted, call `POST /videos/{id}/upload-permission`. It ret
 
 ## 5. Other endpoints
 
-**`GET /me`** creates the user on the first call.
+**`GET /me`.** The user is created on the first authenticated request to any endpoint, with `displayName` from the token's `name` claim (`Usuario` if missing) and `avatarUrl` from its `picture` claim (`data-model.md` §5). `GET /me` also updates both from the current token.
 ```json
 {
   "id": "0b9c1f0e-55c4-4a55-8a53-6c1f7f2f7b10",
@@ -141,6 +141,8 @@ If the upload is interrupted, call `POST /videos/{id}/upload-permission`. It ret
 **`POST /videos/{id}/views`** has no body and returns 204, also when the view is not counted (once per user and video every 30 min). The player calls it when playback starts. Only public videos count.
 
 ## 6. Admin
+
+Every `/admin/*` endpoint returns 401 `UNAUTHENTICATED` without a valid token, and 403 `FORBIDDEN` when the caller's Firebase UID is not in the admin list (`limits-and-abuse.md` §2).
 
 **`GET /admin/videos?moderation=PENDING`** lists `READY` videos with that moderation status, oldest first. It accepts `PENDING` (default), `APPROVED` or `REJECTED`. Each video also carries `ownerCanUpload`, so the interface can show whether its owner is blocked.
 

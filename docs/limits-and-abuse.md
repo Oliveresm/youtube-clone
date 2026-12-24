@@ -87,7 +87,7 @@ Each reservation is settled exactly once: lock the video row, and act only if `c
 |---|---|---|
 | Upload never completed, or completed after its deadline (`UPLOAD_EXPIRED`) | 0 | **Released** |
 | Rejected by ffprobe (too long or not a valid video) | 0 | Kept |
-| Conversion failed or got stuck | 15 min | Kept |
+| Conversion failed or got stuck | All the reserved time (`reserved_seconds`: 15 min, or 0 for the admin) | Kept |
 | `READY` | Reported duration, never more than what was reserved | Kept |
 | Deleted by its owner later | No change | Kept |
 
@@ -106,7 +106,7 @@ The backend signs the permission, but S3 events start the conversion without ask
 2. **Late uploads are ignored.** A very slow upload could finish after its slot was released. The permission carries a signed upload deadline; objects that arrive after it are not converted.
 3. **Duration limit per video.** The permission carries a signed maximum duration (15 min, or 60 for the admin), so the worker needs no database access.
 
-Points 2 and 3 use fixed `x-amz-meta-*` fields in the POST policy, which the browser cannot change. This has not been validated in a spike: test it in T3.4.
+Points 2 and 3 use fixed `x-amz-meta-*` fields in the POST policy, which the browser cannot change. This has not been validated in a spike: T3.4 tests that the signed policy contains these fields with their exact values, and T4.5 tests that the real S3 rejects a POST that omits or changes them.
 
 ## 6. Moderation
 

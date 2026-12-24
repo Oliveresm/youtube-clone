@@ -21,7 +21,8 @@ If something is undefined, ambiguous, or two documents conflict: **ask the user.
 If a design decision changes, update the one file that owns it in the same change.
 
 ## Not yet defined (ask before assuming)
-Nothing is intentionally open right now. Anything not covered by `docs/` or this file is undefined: ask the user before deciding it.
+A few decisions are deliberately left for later. Each one is listed, with the task that settles it, in `docs/implementation-plan.md`: the "Pending" lists of Phases 4 and 5, T7.1 (the `app-deploy` permissions for the worker image and the dispatcher code) and T7.2 (how the infra plan runs on a pull request). Do not decide them earlier, and do not decide them without the user.
+Anything not covered by `docs/` or this file is undefined: ask the user before deciding it.
 
 ## Hard rules
 * **Never run commands that create, change or delete AWS resources** (`tofu apply`, `tofu destroy`, `aws ... create/delete/put/update`, etc.). Allowed: `tofu init`, `tofu fmt`, `tofu validate`, `tofu plan`, and read-only AWS CLI commands (`describe`/`list`/`get`, `sts get-caller-identity`). Show the plan summary and let the user apply. **No exceptions**: not even if the user asks in chat or it seems necessary to finish the task. If an apply, import or destroy is needed, stop and give the user the exact command to run themselves.
@@ -67,11 +68,17 @@ The architecture document has the full list and rationale. The ones that most of
 These commands work once each folder exists. Run them from inside the folder.
 
 **`backend/`**: Java 17 (the same version as `spikes/spike2-java`), Spring Boot, Maven through the wrapper (`mvnw`; on Windows `.\mvnw.cmd`). Never require a global Maven.
+* Versions (Java, Spring Boot, Spring Cloud AWS, PostgreSQL): `docs/requirements.md` §2.
 * Tests: JUnit 5, and Testcontainers with PostgreSQL for anything that touches the database. **Docker must be running.**
+* SQS, locally and in tests: **ElasticMQ**, not LocalStack. S3 sits behind an interface of the application; tests use a test double of that interface and never call AWS.
+* Local services: `backend/compose.yaml` runs PostgreSQL and ElasticMQ. The PostgreSQL image uses the major version of `docs/requirements.md` §2, the same one Testcontainers uses.
+* Configuration comes from the environment variables of `docs/architecture.md` §8.
+* Profile `local`: the presigned POST is signed with fixed fake credentials, so no AWS account is needed to run or test the backend. Real AWS credentials are never used in tests.
 * Packages by feature, under the base package `com.oliveresm.youtubeclone`: `user`, `video`, `moderation`, `usage`, `messaging`, `config`.
+* `docker compose up -d`: start PostgreSQL and ElasticMQ for a local run.
 * `./mvnw test`: unit and Testcontainers tests.
 * `./mvnw verify`: full build with all tests.
-* `./mvnw spring-boot:run`: run locally on `localhost:8080`.
+* `./mvnw spring-boot:run -Dspring-boot.run.profiles=local`: run locally on `localhost:8080`.
 
 **`frontend/`**: React, TypeScript and Vite, with npm (`frontend-spec.md` §1).
 * Tests: Vitest and Testing Library.

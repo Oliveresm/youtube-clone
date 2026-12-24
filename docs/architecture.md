@@ -5,6 +5,8 @@ This document is the single source of truth for **how** the system is built on A
 ## 1. Architectural Overview & Rationale
 This is a **Cost-Optimized Cloud-Native Architecture** (~$25-$30 USD/month), not strictly serverless: it runs one 24/7 container and one relational database. It uses Public Subnets with strict Security Groups (SGs) to avoid ~$35/month NAT Gateway charges, and compensates with tight IAM, lifecycle policies and cost controls.
 
+Not used, to keep the fixed cost down: NAT Gateway, load balancers (ALB), Secrets Manager and customer-managed KMS keys (encryption uses SSE-S3 and the default SSM key).
+
 ## 2. IaC Stacks
 Everything runs in the region `us-east-1`. Two independent OpenTofu stacks:
 
@@ -34,7 +36,9 @@ Everything runs in the region `us-east-1`. Two independent OpenTofu stacks:
   * Cloud Map: private DNS namespace plus a service with an **SRV record** (routing policy `MULTIVALUE`, short TTL). The ECS service registers with `service_registries` including the container port. The private namespace creates a Route 53 private hosted zone (~$0.50/month).
   * Throttling is per route/stage only. Per-user limits live in the application.
 * **Database (RDS PostgreSQL `db.t4g.micro`, Single-AZ):**
+  * Engine: the PostgreSQL major version of requirements §2.
   * Placed in the public subnets but with `publicly_accessible = false`.
+  * T4g instances run in Unlimited CPU credit mode, so sustained CPU use is billed as surplus credits. A CloudWatch alarm on RDS CPU usage or surplus credits notifies the `alerts` topic (section 5.3); the exact metric is chosen in Phase 4.
   * DB subnet group across 2 AZs.
   * RDS SG allows ingress only from the ECS SG on 5432.
   * `skip_final_snapshot = true`, `deletion_protection = false`.
@@ -75,7 +79,7 @@ Two Standard queues, each with its own DLQ and DLQ alarm (5.2 step 4):
 2. **Dispatcher Lambda** (Python, zip package):
    * Behavior: `docs/worker-contract.md` §2.
    * IAM: exactly the dispatcher permissions of `docs/worker-contract.md` §7, nothing else.
-   * Failure handling: asynchronous invocation **OnFailure destination (or DLQ)** configured, with a CloudWatch alarm that notifies the `alerts` topic (section 5.3).
+   * Failure handling: the asynchronous invocation's **OnFailure destination is the `alerts` SNS topic** (section 5.3). When an invocation fails after its retries, Lambda publishes the event to the topic with the dispatcher's role, and the admin receives it by email. There is no CloudWatch alarm for dispatcher failures.
 3. **Worker** (FFmpeg container):
    * Behavior, validation and output: `docs/worker-contract.md` §3 to §5. It writes to `processed-videos` under `videos/{videoId}/`.
    * Image in its own ECR repository. ECS task definition for Fargate, started with `RunTask` on the `FARGATE_SPOT` capacity provider of the cluster. Task size and `stopTimeout`: `docs/worker-contract.md` §3 and §7.
@@ -91,7 +95,7 @@ Two Standard queues, each with its own DLQ and DLQ alarm (5.2 step 4):
 6. **Cleanup job:** the backend `@Scheduled` job of `docs/limits-and-abuse.md` §4. Its updates are conditional, so two instances running during a rolling deploy are harmless.
 
 ### 5.3 Alerts
-One SNS topic `alerts` in the `main` stack with an email subscription (variable `alert_email`, the admin's address; the subscription must be confirmed from the email). It is used by the two DLQ alarms and the dispatcher failure alarm. Video owners get no email; they see failures in the application. The Budget does not use this topic (it has its own email notifications).
+One SNS topic `alerts` in the `main` stack with an email subscription (variable `alert_email`, the admin's address; the subscription must be confirmed from the email). It is used by the two DLQ alarms, the RDS CPU credit alarm (section 3) and, directly, as the OnFailure destination of the dispatcher Lambda (section 5.2 step 2). Video owners get no email; they see failures in the application. The Budget does not use this topic (it has its own email notifications).
 
 ## 6. Video State Rules
 Video states, their allowed transitions and how they are enforced in SQL: `docs/data-model.md` §4. The cleanup job that marks unfinished videos `FAILED`: `docs/limits-and-abuse.md` §4.
@@ -112,6 +116,19 @@ Video states, their allowed transitions and how they are enforced in SQL: `docs/
 ## 8. Identity, Configuration & Security Notes
 * Spring Security Resource Server validates signature (Google JWKS), **issuer** (`https://securetoken.google.com/<project-id>`) and **audience** (`<project-id>`).
 * **Configuration vs secrets:** non-secret configuration (Firebase project ID, bucket names, queue URL, region) is passed as environment variables in the task definition. Secrets are stored in SSM Parameter Store and injected through the task definition's `secrets` field. The admin Firebase UID list (`docs/limits-and-abuse.md` §2) is an SSM parameter injected the same way.
+* **Backend environment variables** (the same names locally and in the task definition):
+
+  | Variable | Value | Source in ECS |
+  |---|---|---|
+  | `DB_URL` | JDBC URL of the database | Environment |
+  | `DB_USERNAME` | Database user | Environment |
+  | `DB_PASSWORD` | Database password | SSM SecureString (section 7), `secrets` field |
+  | `AWS_REGION` | `us-east-1` | Environment |
+  | `RAW_BUCKET` | Name of `raw-videos` | Environment |
+  | `PROCESSED_BUCKET` | Name of `processed-videos` | Environment |
+  | `STATUS_QUEUE_URL` | URL of the `status` queue | Environment |
+  | `FIREBASE_PROJECT_ID` | Firebase project ID (issuer and audience, below) | Environment |
+  | `ADMIN_FIREBASE_UIDS` | Admin Firebase UIDs, separated by commas | SSM parameter, `secrets` field |
 * ECS uses **two roles**:
   * **Execution role** (used by ECS to start the task): ECR pull, CloudWatch Logs, and `ssm:GetParameters` on the app parameters, because secrets declared in the task definition's `secrets` field are resolved at task start by this role, not by the task role.
   * **Task role** (used by the application, least privilege): `s3:PutObject` on `raw-videos/raw/*` (needed for the presigned POST to be valid); `s3:DeleteObject` on `processed-videos/videos/*` and `s3:ListBucket` on `processed-videos` (to find and delete the files of a deleted or rejected video); and `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:GetQueueAttributes` on the `status` queue. It needs no read access to `raw-videos`: the cleanup job does not look in S3.
@@ -130,3 +147,5 @@ Video states, their allowed transitions and how they are enforced in SQL: `docs/
 | **Total (excluding the worker)** | **~25** |
 
 RDS free tier eligibility depends on account age and the current AWS free tier terms; verify for your account.
+
+RDS is the largest fixed cost. Stopping it in months without use is an option (AWS starts a stopped instance again after 7 days); whether to do it is decided in Phase 4.

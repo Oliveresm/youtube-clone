@@ -174,8 +174,11 @@ Permissions, nothing else:
 
 | Role | Allowed |
 |---|---|
-| Dispatcher | Read `raw/*`; read and write `claims/*`; send to `jobs` and read its attributes; send to `status`; `ecs:ListTasks`; `ecs:RunTask` on the worker task definition; `iam:PassRole` on the two worker roles |
+| Dispatcher | Read `raw/*`; read and write `claims/*`; send to `jobs` and read its attributes; send to `status`; `ecs:ListTasks`; `ecs:RunTask` on the worker task definition; `iam:PassRole` on the two worker roles; `logs:CreateLogStream` and `logs:PutLogEvents` on its own log group; `sns:Publish` on the `alerts` topic, its OnFailure destination (arch §5.2 step 2) |
 | Worker task | Read `raw/*`; read and write `videos/*` and list the processed bucket; receive, delete and change visibility in `jobs`; send to `status` |
+| Worker execution role | Pull the worker image from its ECR repository (`ecr:GetAuthorizationToken`, `ecr:BatchGetImage`, `ecr:GetDownloadUrlForLayer`); `logs:CreateLogStream` and `logs:PutLogEvents` on the worker log group. The worker writes its logs to stdout and stderr, and ECS sends them to CloudWatch with this role, so the task role needs no log permissions |
+
+The log groups are created by OpenTofu with 7-day retention (arch §7), so neither role needs `logs:CreateLogGroup`.
 
 The worker opens files uploaded by strangers. It has no database access, no secrets and no inbound ports, and it runs as a non-root user.
 

@@ -9,9 +9,9 @@ The application is a video streaming platform using adaptive bitrate streaming (
 
 ## 2. Technology Stack
 * **Frontend:** React, TypeScript and Vite (single-page application), plain CSS with CSS Modules (`docs/frontend-spec.md` §1). The video route uses a query parameter (`/watch?v=<id>`); no dynamic route segments.
-* **Backend:** Spring Boot (Java 17), Spring Security (OAuth2 Resource Server), `io.awspring.cloud` for SQS.
+* **Backend:** Java 17, Spring Boot 4.1.x (latest patch), Spring Security (OAuth2 Resource Server), Spring Cloud AWS 4.1.x (`io.awspring.cloud`) for SQS. Their compatibility is checked at the start of T3.1 (`docs/implementation-plan.md`).
 * **Video pipeline:** Python 3.13 with `boto3`: a dispatcher Lambda and an FFmpeg worker container on Fargate Spot (`docs/worker-contract.md`).
-* **Database:** PostgreSQL on Amazon RDS (`docs/data-model.md`).
+* **Database:** PostgreSQL 17 on Amazon RDS, and the same major version in Docker Compose and Testcontainers (`docs/data-model.md`).
 * **Authentication:** Firebase Authentication (JWT).
 * **Cloud / IaC / CI:** AWS; OpenTofu 1.10+ split into `bootstrap` and `main` stacks; GitHub Actions with AWS OIDC (arch §2, §7).
 

@@ -23,8 +23,8 @@ Prerequisites (user): the email address for budget alerts.
 **T1.4 GitHub Environment and OIDC test: DONE.** The user creates the `infra` environment in GitHub with required reviewers. The agent adds a test workflow `.github/workflows/oidc-test.yml` that assumes `youtube-clone-app-deploy` from `main`, and `youtube-clone-infra` from the `infra` environment (after approval), and only prints `aws sts get-caller-identity`. Role ARNs are built from the repository secret `AWS_ACCOUNT_ID` (not hardcoded), and the job needs `permissions: id-token: write`. Note: GitHub's `sub` claim carries the numeric IDs of the owner and the repo (see arch §7), and the account id is read from the secret `AWS_ACCOUNT_ID`.
 *Done when:* both roles are assumed from the right context, the approval pause appears for `infra`, and assuming either role from another branch is denied.
 
-**T1.5 Bootstrap state location: DONE.** Migrate the bootstrap state to the bucket (arch §7) with `tofu init -migrate-state`. The `main` stack is configured against the same bucket. Note: the bootstrap state now lives in the state bucket under the key `bootstrap/terraform.tfstate`, with `use_lockfile`. The bucket name is not in the code: pass it with `-backend-config="bucket=<name>"` on every `tofu init` in `infra/bootstrap`.
-*Done when:* both stacks initialize against the bucket and no `terraform.tfstate` remains in the working tree.
+**T1.5 Bootstrap state location: DONE.** Migrate the bootstrap state to the bucket (arch §7) with `tofu init -migrate-state`. Note: the bootstrap state now lives in the state bucket under the key `bootstrap/terraform.tfstate`, with `use_lockfile`. The bucket name is not in the code: pass it with `-backend-config="bucket=<name>"` on every `tofu init` in `infra/bootstrap`. The backend of the `main` stack is configured in T4.1.
+*Done when:* the bootstrap stack initializes against the bucket and no `terraform.tfstate` remains in `infra/bootstrap`.
 
 ---
 
@@ -104,8 +104,9 @@ A design session with the user before any backend or frontend code. Output goes 
 ---
 
 ## Phase 3: Backend (local first): TODO
-**T3.1 Skeleton.** Spring Boot, Spring Security, Flyway, PostgreSQL via Docker Compose, `server.servlet.context-path=/api`, actuator health only.
-*Done when:* the app starts locally and `/api/actuator/health` is UP.
+**T3.1 Skeleton.** Spring Boot, Spring Security, Flyway, `server.servlet.context-path=/api`, actuator health only. Versions: requirements §2. Local services in `backend/compose.yaml` (PostgreSQL and ElasticMQ, `AGENTS.md` D4). Configuration through the environment variables of arch §8.
+**First step:** check in the official documentation that Spring Boot 4.1.x, Spring Cloud AWS 4.1.x and Java 17 are compatible. If they are not, stop and tell the user before writing code.
+*Done when:* the compatibility check is reported, the app starts locally with `backend/compose.yaml` and `/api/actuator/health` is UP.
 
 **T3.2 JWT validation** (arch §8).
 *Done when:* tests reject wrong issuer, wrong audience and bad signature.
@@ -114,13 +115,16 @@ A design session with the user before any backend or frontend code. Output goes 
 *Done when:* tests cover duplicate messages, out-of-order messages, `COMPLETE` after `FAILED`, and no downgrade from `READY`.
 
 **T3.4 Upload endpoint with slots and minute reservation** (`docs/limits-and-abuse.md` (D6), `docs/api-contract.md` §4, requirements §3.2; presigned POST per arch §8, reusing the approach validated in `spikes/spike2-java`).
-*Done when:* tests show concurrent requests cannot exceed the upload slots or the minute brake, the slot is **not** released on `FAILED` and is released only if the upload never completed, and the reserved minutes are settled as in `docs/limits-and-abuse.md` §4. The signed `x-amz-meta-*` fields of the POST policy (upload deadline and maximum duration, D6 §5) are validated: S3 rejects a POST that omits or changes them.
+*Done when:* tests show concurrent requests cannot exceed the upload slots or the minute brake, the slot is **not** released on `FAILED` and is released only if the upload never completed, and the reserved minutes are settled as in `docs/limits-and-abuse.md` §4. Tests decode the signed POST policy and check every condition of arch §8, including the exact values of the `x-amz-meta-*` fields (upload deadline and maximum duration, D6 §5). These tests use the fixed fake credentials of the `local` profile, never real ones. That S3 really rejects a POST that omits or changes those fields is verified in T4.5.
 
-**T3.5 Metadata endpoints.** Create/update title and description, list videos, get video with status and playback URL.
-*Done when:* ownership is enforced by user id, with tests.
+**T3.5 User and video endpoints** (`docs/api-contract.md` §2, §3 and §5): `GET /me`, `GET /me/videos`, `GET /videos`, `GET /videos/{id}`, `PATCH /videos/{id}`, `DELETE /videos/{id}` and `POST /videos/{id}/views`.
+*Done when:* tests show ownership enforced by user id, the visibility rules of `docs/api-contract.md` §3 (404 for a video the caller cannot see, 403 when changing someone else's public video), the creation and update of the user of `docs/data-model.md` §5, the 409 `VIDEO_NOT_FINISHED` on delete, and views counted at most once per user and video every 30 min.
+
+**T3.5b Admin endpoints** (`docs/api-contract.md` §2 and §6, `docs/limits-and-abuse.md` §2 and §6): `GET /admin/videos`, `PUT /admin/videos/{id}/moderation`, `PUT /admin/users/{id}/can-upload`, `GET /admin/settings` and `PUT /admin/settings`. The admin list comes from `ADMIN_FIREBASE_UIDS` (arch §8).
+*Done when:* tests show that every `/admin/*` endpoint returns 401 `UNAUTHENTICATED` without a token and 403 `FORBIDDEN` to a caller whose UID is not in the list; the moderation queue filters by status, lists only `READY` videos oldest first and carries `ownerCanUpload`; approving a rejected video returns 409 `MODERATION_FINAL` and moderating a video that is not `READY` returns 409 `VIDEO_NOT_READY`; rejecting deletes the converted files (through the S3 test double) and does not return the slot; `canUpload = false` makes `POST /videos` return 403 `UPLOAD_NOT_ALLOWED`; and `uploadsEnabled = false` makes it return 503 `UPLOADS_DISABLED` for everyone except the admin.
 
 **T3.6 Status consumer and cleanup job** (arch §5.2 steps 5 and 6, `docs/worker-contract.md` §6, `docs/limits-and-abuse.md` §4).
-*Done when:* tests (LocalStack or equivalent) confirm idempotency and the conditional behavior.
+*Done when:* tests against ElasticMQ confirm idempotency and the conditional behavior.
 
 **T3.7 Container image** (arch §3 health check).
 *Done when:* the image builds, runs locally and its health check passes.
@@ -130,21 +134,23 @@ A design session with the user before any backend or frontend code. Output goes 
 ## Phase 4: Infrastructure (`infra/main`): TODO
 Build modules incrementally; the user applies and verifies each one. Details are in the architecture sections shown.
 
-**Cost notes (from Phase 2):**
-* Estimated fixed cost ~$24-27/month: RDS ~$12 plus storage ~$2.3, Fargate Spot API ~$5-6, public IPv4 $3.65.
-* RDS with public access disabled. RDS T4g runs in Unlimited CPU credit mode: add a CloudWatch alarm on RDS CPU usage or surplus credits (verify in this phase).
-* Evaluate stopping/starting RDS in months without use.
-* Do not create a NAT Gateway, ALB, Secrets Manager secrets or customer-managed KMS keys.
-* Recommender export (`docs/data-model.md` §7): define the export mechanism, with anonymization, in this phase.
+The cost decisions are in arch §1, §3 and §9.
+
+**Pending (from Phase 2):**
+* Choose the metric of the RDS CPU credit alarm (arch §3).
+* Decide whether to stop RDS in months without use (arch §9).
+* Recommender export (`docs/data-model.md` §7): define the export mechanism, with anonymization.
 
 **T4.0 Bootstrap: `iam:PassRole` of the `infra` role.** In `infra/bootstrap/ci_roles.tf`, remove `mediaconvert.amazonaws.com` from the `iam:PassedToService` values of the `iam:PassRole` statement, and confirm that `ecs-tasks.amazonaws.com` and `lambda.amazonaws.com` stay allowed (arch §7). The user runs `tofu plan` and `tofu apply`.
 *Done when:* the plan shows only an in-place update of the `infra` role's inline IAM policy, and after the apply that policy allows `iam:PassRole` only to `ecs-tasks.amazonaws.com` and `lambda.amazonaws.com`.
 
-**T4.1 Network** (arch §3).
+**T4.1 Network and `main` backend** (arch §3; backend per arch §7). Configure the S3 backend of `infra/main` in the state bucket with the key `main/terraform.tfstate` and `use_lockfile`, with the bucket passed through `-backend-config` as in `infra/bootstrap`.
+*Done when:* `tofu init` in `infra/main` initializes against the bucket, and `tofu plan` shows the network of arch §3.
 **T4.2 Data** (arch §3 database; generated password to SSM SecureString, arch §7).
 **T4.3 Compute** (arch §3 and §8: ECR, cluster, Spot service, execution role and task role, health check, log retention).
 **T4.4 Ingress** (arch §3: Cloud Map, VPC Link, HTTP API routes).
 **T4.5 Storage** (arch §4: three buckets, raw CORS and lifecycle).
+*Done when:* against the real raw bucket, a POST signed by the backend succeeds, and S3 rejects a POST that omits or changes any `x-amz-meta-*` field (`docs/limits-and-abuse.md` §5).
 **T4.6 CDN** (arch §4: OAC, bucket policies, behaviors, Function).
 **T4.7 Alerts** (arch §5.3: `alerts` SNS topic with `alert_email` variable).
 *Done when (phase):* `tofu apply` works from the CI `infra` role with approval, and the deployed backend answers through CloudFront at `/api/...`.
@@ -156,7 +162,7 @@ Build modules incrementally; the user applies and verifies each one. Details are
 * Spike 6, **before** building the worker: FFmpeg on Fargate Spot with a real 15-minute video. It must answer what `docs/worker-contract.md` §8 asks: conversion time and memory with 2 and 4 vCPU, real cost, output size, and whether acceptance test 5 works (stopping the task mid-conversion leads to a second attempt that ends `READY`). Its results set the final worker task size (§7) and confirm or change the conversion timeout (§3).
 * Verify the CloudWatch alarm → SNS email path.
 
-**T5.1 Dispatcher Lambda** (`docs/worker-contract.md` §2, and its role in §7; arch §5.2 step 2). Python, tests with pytest.
+**T5.1 Dispatcher Lambda** (`docs/worker-contract.md` §2, and its role in §7; arch §5.2 step 2). Python, tests with pytest. Its asynchronous invocation has the `alerts` topic as OnFailure destination; there is no CloudWatch alarm for its failures.
 **T5.2 Worker** (`docs/worker-contract.md` §3 to §5, and its resources and role in §7; arch §5.2 step 3). FFmpeg container with the `base`, `test` and `final` Dockerfile stages of `AGENTS.md`, its ECR repository, the Fargate Spot task definition, the execution and task roles, and the worker security group.
 *Done when:* `docker run --rm youtube-clone-worker-test` passes with a normal, a vertical, a silent, a too long and a corrupt file.
 **T5.3 SQS queues, DLQs and alarms** (arch §5.1, §5.2 step 4, §5.3): `jobs` and `status`, each with its DLQ and alarm.
@@ -167,7 +173,7 @@ Build modules incrementally; the user applies and verifies each one. Details are
 
 ## Phase 6: Frontend: TODO
 Depends on `docs/frontend-spec.md` (D3).
-**T6.1 Skeleton.** React, TypeScript and Vite single-page app, plain CSS with CSS Modules (`docs/frontend-spec.md` §1). Update `.gitignore`: remove the Next.js entries and add `dist/`.
+**T6.1 Skeleton.** React, TypeScript and Vite single-page app, plain CSS with CSS Modules (`docs/frontend-spec.md` §1). `.gitignore` already covers Vite (`dist/`, `*.local`, `coverage/`).
 **T6.2 Auth.** Firebase login and token attached to API calls. (User: add the CloudFront domain to Firebase authorized domains.)
 **T6.3 Upload flow.** Request upload, POST to S3, show status updates.
 **T6.4 Library and player.** Video list, metadata editing, `/watch?v=<id>` with hls.js.
@@ -178,6 +184,7 @@ Depends on `docs/frontend-spec.md` (D3).
 ## Phase 7: CI/CD and hardening: TODO
 **T7.1 App deploy workflow** (build and push the API image, update ECS service, sync frontend, invalidate CloudFront; also build and push the worker image and update the dispatcher Lambda code; `app-deploy` role). The permissions for the worker image and the dispatcher code are decided in this task.
 **T7.2 Infra workflow** (plan on pull request, apply after approval; `infra` role and environment).
+*Open:* the `infra` role trusts only the `infra` environment (arch §7), and that environment accepts only the `main` branch. A job running for a pull request cannot enter it, so it cannot assume the role as configured, and this task must first decide, with the user, how the plan runs on a pull request.
 **T7.3 Destroy test.** `tofu destroy` of `main` from a clean deployment.
 *Done when:* destroy completes without manual cleanup and the bootstrap stack is intact; repeat after major infra changes.
 

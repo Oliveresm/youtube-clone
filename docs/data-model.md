@@ -116,10 +116,10 @@ CREATE INDEX events_user_video ON events (user_id, video_id, occurred_at DESC);
 
 ## 5. Notes per table
 
-* **`users`.** Created on the first authenticated request. The email is not stored because nothing needs it. Whether an account is admin is not stored either; it comes from configuration.
+* **`users`.** Created on the first authenticated request to any endpoint, with `display_name` from the token's `name` claim, cut to its first 100 characters (`Usuario` if the claim is missing) and `avatar_url` from its `picture` claim (null if missing). `GET /me` updates both from the current token. The email is not stored because nothing needs it. Whether an account is admin is not stored either; it comes from configuration.
 * **`videos`, deletion.** The owner or the admin can delete. Deleting sets `deleted_at` and removes the converted files from S3; the original in the raw bucket expires on its own after 7 days. The row stays, because the events refer to it. A video can be deleted only in `READY` or `FAILED`; otherwise a conversion could still be running (409).
 * **`videos`, file locations.** S3 keys derive from the video id, so no URL is stored. D5 defines the exact keys.
-* **`videos`, reservation.** `charged_seconds` is null until the reservation is settled.
+* **`videos`, reservation.** `charged_seconds` is null until the reservation is settled (`limits-and-abuse.md` §4). A failed or stuck conversion is charged `reserved_seconds`, not a fixed 15 min, so an admin video (which reserves 0) is charged 0.
 * **`events`, views.** A signed-in view adds an event and increments `view_count`, at most once per user and video every 30 min. An anonymous view only increments the counter: it is useless for the recommender, and storing it would let anyone fill the disk.
 
 ## 6. Phase 8 schema

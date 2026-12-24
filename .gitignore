@@ -73,17 +73,26 @@ replay_pid*
 application-local.properties
 application-local.yml
 application-local.yaml
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+dependency-reduced-pom.xml
+buildNumber.properties
+.mvn/timing.properties
 
 # =====================================================================
-# Frontend: Node / Next.js
+# Frontend: Node / Vite
 # =====================================================================
 node_modules/
-.next/
-out/
-.vercel/
+dist/
+dist-ssr/
+coverage/
+*.local
+vite.config.*.timestamp-*
 .firebase/
 *.tsbuildinfo
-next-env.d.ts
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -91,12 +100,19 @@ pnpm-debug.log*
 .env*.local
 
 # =====================================================================
-# Python (scripts / Lambda)
+# Python (Lambda / worker)
 # =====================================================================
 __pycache__/
-*.pyc
+*.py[cod]
 .venv/
 venv/
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
 
 # =====================================================================
 # Logs y temporales
