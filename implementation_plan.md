@@ -29,13 +29,71 @@ Prerequisites (user): the email address for budget alerts.
 ---
 
 ## Phase 2: Define backend, data and frontend specs: TODO
-A design session with the user before any backend or frontend code. Output goes to `docs/`, and the "Not yet defined" section of `AGENTS.md` is updated.
+A design session with the user before any backend or frontend code. Output goes to `docs/`, and the "Not yet defined" section of `AGENTS.md` is updated. No code and no infrastructure in this phase.
 
-**D1** `docs/api-contract.md`: endpoints, request/response shapes, error format, auth behavior, upload flow, status values.
-**D2** `docs/data-model.md`: tables (users/videos/quota reservations), indexes, state columns, migrations approach.
-**D3** `docs/frontend-spec.md`: pages, flows (login, upload, library, watch), components, how the app calls the API.
-**D4** Decide build tool (Maven or Gradle), test tooling and package structure; record them in `AGENTS.md`.
-*Done when:* the user approves D1 to D4 and `AGENTS.md` has real commands instead of "TBD".
+### Decisions taken
+These decisions are recorded here until D7 moves them into the documents that own them. Until then, where the architecture or requirements documents disagree with this list, this list is the latest decision.
+
+1. **Transcoder.** FFmpeg on Fargate Spot, one task per video (replaces MediaConvert). Output: HLS 360p and 720p, plus a thumbnail. Maximum file size 1 GB, enforced by S3 with `content-length-range` in the presigned POST. Maximum duration 10 min, validated with ffprobe, which also checks that the file is a valid video; reject the video if either check fails (limits to be confirmed in D1). Retries through SQS: 3 attempts, then DLQ.
+2. **Limits.**
+   * Upload slots: 3 uploads per account, for the account's lifetime. Deleting a video does not return the slot. The slot is released only if the upload never completed; it is **not** released if the conversion fails (whether ffprobe rejects it or the conversion fails later).
+   * Global brake on processed minutes: 120 per day and 600 per month. 10 min are reserved when the upload permission is signed. Settlement:
+     * ffprobe rejects the video before converting: the 10 min are returned.
+     * The conversion fails while running: nothing is returned (the compute was spent).
+     * The conversion succeeds: the difference between 10 min and the real duration is returned.
+   * When a limit is exceeded: HTTP 429 "demo limit reached".
+   * Admin account: identified by its Firebase UID in non-versioned configuration, exempt from all limits.
+   * Global switch `uploads_enabled`.
+3. **Login.** Google only, with a verified email. Per-user flag `can_upload`.
+4. **Product.** Watching videos needs no login. Every `READY` video is public. Owners can delete their videos and edit their title and description. Thumbnail in the video list. View counter. Likes/dislikes and comments need an account (comment limits defined in D6). Likes, dislikes and comments are designed in D2 and D1 but built last, in Phase 8.
+5. **Region.** Stays `us-east-1`.
+6. **Future recommender** (trained on the user's PC). Store timestamped events (views, likes, comments). Anonymize them on export; the export mechanism is a note for Phase 4.
+
+### Deliverables (in this order)
+**D6** `docs/limits-and-abuse.md`
+- [ ] Upload slots per account and when a slot is released (decision 2).
+- [ ] Global minute brake: reservation at signing, settlement in each outcome, daily and monthly reset.
+- [ ] 429 response and its message.
+- [ ] Admin exemption by Firebase UID (where the config lives, never committed).
+- [ ] `uploads_enabled` switch and per-user `can_upload` flag: where they live and who changes them.
+- [ ] Comment limits.
+- [ ] Concurrency: how simultaneous requests cannot exceed slots or minutes.
+
+**D2** `docs/data-model.md`
+- [ ] Tables: users (including `can_upload`), videos (state columns, title, description, thumbnail, view count), upload slots, minute reservations and counters.
+- [ ] Timestamped event table(s) for views, likes and comments (decision 6).
+- [ ] Phase 8 tables: likes/dislikes and comments (designed here, built in Phase 8).
+- [ ] Indexes and constraints.
+- [ ] Migrations approach.
+
+**D1** `docs/api-contract.md`
+- [ ] Endpoints, request/response shapes and error format (including the 429).
+- [ ] Auth behavior: public endpoints (watch, list) and authenticated ones.
+- [ ] Upload flow (presigned POST), confirming the 10 min / 1 GB limits.
+- [ ] Status values.
+- [ ] Phase 8 endpoints: likes/dislikes and comments (designed here, built in Phase 8).
+
+**D5** `docs/worker-contract.md`
+- [ ] Worker input (message format) and output (HLS 360p/720p, thumbnail, paths in S3).
+- [ ] ffprobe validation and what the worker reports in each outcome (rejected, failed, succeeded, real duration).
+- [ ] Retries: 3 attempts, then DLQ.
+- [ ] **Open question:** if the Lambda calls RunTask and returns successfully, SQS deletes the message, so a later Spot interruption is not retried on its own. D5 must define who detects the dead task, who relaunches it, and where the 3 attempts are counted.
+
+**D3** `docs/frontend-spec.md`
+- [ ] Pages and flows: public list and watch (no login), Google login, upload, own videos (edit, delete).
+- [ ] Components, and how the app calls the API.
+- [ ] Phase 8 UI (likes/dislikes, comments) marked as later.
+
+**D4** Build tool and tests, recorded in `AGENTS.md`
+- [ ] Backend build tool (Maven or Gradle), test tooling and package structure.
+- [ ] Frontend and worker build and test commands.
+
+**D7** Update the owning documents (only after D1 to D6 are approved)
+- [ ] Arch §5 and §6: MediaConvert → Fargate Spot worker; remove the MediaConvert EventBridge rules and the MediaConvert role; the dispatcher Lambda needs `ecs:RunTask` on the worker task definition and `iam:PassRole` limited to the worker's task role and execution role; add ECR and the worker task definition.
+- [ ] Requirements §3.2: byte quota → upload slots and processed minutes.
+- [ ] Move the "Decisions taken" above into the documents that own them, and remove that list from this file.
+
+*Done when:* the user approves D1 to D6, D7 is applied, and `AGENTS.md` has real commands instead of "TBD".
 
 ---
 
@@ -49,8 +107,8 @@ A design session with the user before any backend or frontend code. Output goes 
 **T3.3 Data model and state machine** (arch §6).
 *Done when:* tests cover duplicate messages, out-of-order messages, `COMPLETE` after `FAILED`, and no downgrade from `READY`.
 
-**T3.4 Upload endpoint with quota** (requirements §3.2; presigned POST per arch §8, reusing the approach validated in `spikes/spike2-java`).
-*Done when:* tests show concurrent requests cannot exceed the quota and the reservation is released on `FAILED`.
+**T3.4 Upload endpoint with quota** (`docs/limits-and-abuse.md` (D6), requirements §3.2 after D7; presigned POST per arch §8, reusing the approach validated in `spikes/spike2-java`).
+*Done when:* tests show concurrent requests cannot exceed the upload slots or the minute brake, the slot is **not** released on `FAILED` and is released only if the upload never completed, and the reserved minutes are settled as in Phase 2 decision 2.
 
 **T3.5 Metadata endpoints.** Create/update title and description, list videos, get video with status and playback URL.
 *Done when:* ownership is enforced by user id, with tests.
@@ -66,6 +124,13 @@ A design session with the user before any backend or frontend code. Output goes 
 ## Phase 4: Infrastructure (`infra/main`): TODO
 Build modules incrementally; the user applies and verifies each one. Details are in the architecture sections shown.
 
+**Cost notes (from Phase 2):**
+* Estimated fixed cost ~$24-27/month: RDS ~$12 plus storage ~$2.3, Fargate Spot API ~$5-6, public IPv4 $3.65.
+* RDS with public access disabled. RDS T4g runs in Unlimited CPU credit mode: add a CloudWatch alarm on RDS CPU usage or surplus credits (verify in this phase).
+* Evaluate stopping/starting RDS in months without use.
+* Do not create a NAT Gateway, ALB, Secrets Manager secrets or customer-managed KMS keys.
+* Recommender export (Phase 2 decision 6): define the export mechanism, with anonymization, in this phase.
+
 **T4.1 Network** (arch §3).
 **T4.2 Data** (arch §3 database; generated password to SSM SecureString, arch §7).
 **T4.3 Compute** (arch §3 and §8: ECR, cluster, Spot service, execution role and task role, health check, log retention).
@@ -78,10 +143,15 @@ Build modules incrementally; the user applies and verifies each one. Details are
 ---
 
 ## Phase 5: Transcoding pipeline: TODO
+**Pending (from Phase 2):**
+* Spike 6: FFmpeg on Fargate Spot with a real 10-minute video, measuring time and cost, **before** building the worker.
+* Prevent duplicate conversions from repeated S3 events.
+* Verify the CloudWatch alarm → SNS email path.
+
 **T5.1 Lambda dispatcher** (arch §5.2 step 2).
-**T5.2 MediaConvert setup** (arch §5.2 step 3).
+**T5.2 MediaConvert setup** (arch §5.2 step 3). *Note: to be rewritten after D7.*
 **T5.3 SQS, DLQ and alarm** (arch §5.2 step 5, §5.3).
-**T5.4 EventBridge rules** (arch §5.1 and §5.2 step 4).
+**T5.4 EventBridge rules** (arch §5.1 and §5.2 step 4). *Note: to be rewritten after D7.*
 *Done when:* a short real video ends `READY` with playable segments, a corrupt file ends `FAILED`, duplicated S3 events create only one job, and a message that exhausts its receives lands in the DLQ **and the alert email arrives**.
 
 ---
@@ -103,3 +173,8 @@ Depends on `docs/frontend-spec.md` (D3).
 *Done when:* destroy completes without manual cleanup and the bootstrap stack is intact; repeat after major infra changes.
 
 **T7.4 Final acceptance checks.** Run the acceptance checks in the requirements document.
+
+---
+
+## Phase 8: Social features: TODO
+Likes, dislikes and comments (Phase 2 decision 4). Their tables and endpoints are designed in D2 and D1; they are built here, after the rest of the system works. Comment limits come from D6.
