@@ -121,12 +121,12 @@ Spring Cloud AWS is not added here (see T3.6).
 **T3.5 User and video endpoints: DONE.** (`docs/api-contract.md` §2, §3 and §5): `GET /me`, `GET /me/videos`, `GET /videos`, `GET /videos/{id}`, `PATCH /videos/{id}`, `DELETE /videos/{id}` and `POST /videos/{id}/views`.
 *Done when:* tests show ownership enforced by user id, the visibility rules of `docs/api-contract.md` §3 (404 for a video the caller cannot see, 403 when changing someone else's public video), the creation and update of the user of `docs/data-model.md` §5, the 409 `VIDEO_NOT_FINISHED` on delete, and views counted at most once per user and video every 30 min.
 
-**T3.5b Admin endpoints** (`docs/api-contract.md` §2 and §6, `docs/limits-and-abuse.md` §2 and §6): `GET /admin/videos`, `PUT /admin/videos/{id}/moderation`, `PUT /admin/users/{id}/can-upload`, `GET /admin/settings` and `PUT /admin/settings`. The admin list comes from `ADMIN_FIREBASE_UIDS` (arch §8).
+**T3.5b Admin endpoints: DONE.** (`docs/api-contract.md` §2 and §6, `docs/limits-and-abuse.md` §2 and §6): `GET /admin/videos`, `PUT /admin/videos/{id}/moderation`, `PUT /admin/users/{id}/can-upload`, `GET /admin/settings` and `PUT /admin/settings`. The admin list comes from `ADMIN_FIREBASE_UIDS` (arch §8).
 *Done when:* tests show that every `/admin/*` endpoint returns 401 `UNAUTHENTICATED` without a token and 403 `FORBIDDEN` to a caller whose UID is not in the list; the moderation queue filters by status, lists only `READY` videos oldest first and carries `ownerCanUpload`; approving a rejected video returns 409 `MODERATION_FINAL` and moderating a video that is not `READY` returns 409 `VIDEO_NOT_READY`; rejecting deletes the converted files (through the S3 test double) and does not return the slot; `canUpload = false` makes `POST /videos` return 403 `UPLOAD_NOT_ALLOWED`; and `uploadsEnabled = false` makes it return 503 `UPLOADS_DISABLED` for everyone except the admin.
 
 **T3.6 Status consumer and cleanup job** (arch §5.2 steps 5 and 6, `docs/worker-contract.md` §6, `docs/limits-and-abuse.md` §4).
 **First step:** check in the official documentation whether Spring Cloud AWS 4.3.x has a final release and is compatible with Spring Boot 4.2.x and Java 17. If so, use it. If not, use the AWS SDK for Java v2 directly (`SqsClient` with long polling). Do not use pre-release versions.
-*Done when:* the result of the check is reported, and tests against ElasticMQ confirm idempotency and the conditional behavior.
+*Done when:* the result of the check is reported, and tests against ElasticMQ confirm idempotency and the conditional behavior, and that a `TRANSCODE_COMPLETE` of a deleted or rejected video deletes its converted files again, even if the message is repeated and does not change the state (`docs/worker-contract.md` §6).
 
 **T3.7 Container image** (arch §3 health check).
 *Done when:* the image builds, runs locally and its health check passes.

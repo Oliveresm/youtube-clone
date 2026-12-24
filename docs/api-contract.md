@@ -144,15 +144,17 @@ Its errors, in order: 401 and 403 `EMAIL_NOT_VERIFIED`; 404 `NOT_FOUND`, or 403 
 
 ## 6. Admin
 
-Every `/admin/*` endpoint returns 401 `UNAUTHENTICATED` without a valid token, and 403 `FORBIDDEN` when the caller's Firebase UID is not in the admin list (`limits-and-abuse.md` §2).
+Every `/admin/*` endpoint returns 401 `UNAUTHENTICATED` without a valid token, and 403 `FORBIDDEN` when the caller's Firebase UID is not in the admin list (`limits-and-abuse.md` §2). An account that is not Google or has no verified email gets 403 `EMAIL_NOT_VERIFIED`, as in any endpoint that needs a user (section 1). All of these are decided before looking for the video or the user, so they do not reveal whether it exists.
 
-**`GET /admin/videos?moderation=PENDING`** lists `READY` videos with that moderation status, oldest first. It accepts `PENDING` (default), `APPROVED` or `REJECTED`. Each video also carries `ownerCanUpload`, so the interface can show whether its owner is blocked.
+**`GET /admin/videos?moderation=PENDING`** lists `READY` videos with that moderation status, oldest first. It accepts `PENDING` (default), `APPROVED` or `REJECTED`. Each video also carries `ownerCanUpload`, so the interface can show whether its owner is blocked. No other endpoint returns this field.
 
-**`PUT /admin/videos/{id}/moderation`** with `{ "status": "APPROVED" }` or `{ "status": "REJECTED" }` returns the video. An approved video can be rejected later. Errors: 409 `VIDEO_NOT_READY`, and 409 `MODERATION_FINAL` when approving a rejected video.
+**`PUT /admin/videos/{id}/moderation`** with `{ "status": "APPROVED" }` or `{ "status": "REJECTED" }` returns the video. An approved video can be rejected later. Errors, in order: 400 `VALIDATION_FAILED`, 404 `NOT_FOUND`, 409 `VIDEO_NOT_READY`, and 409 `MODERATION_FINAL` when approving a rejected video.
+* Repeating the same decision returns 200 and changes nothing.
+* Rejecting is saved first and then deletes the converted files. If S3 fails, the video stays rejected, the response is still 200 and the failure is only in the log. Repeating `REJECTED` tries to delete the files again: this is the manual retry.
 
-**`PUT /admin/users/{id}/can-upload`** with `{ "canUpload": false }` returns 204. The user id comes from `owner.id` of any of their videos.
+**`PUT /admin/users/{id}/can-upload`** with `{ "canUpload": false }` returns 204, or 404 `NOT_FOUND` if the user does not exist. The user id comes from `owner.id` of any of their videos. It takes effect on the next upload request of that user.
 
-**`PUT /admin/settings`** with `{ "uploadsEnabled": false }` returns the settings.
+**`GET /admin/settings`** returns `{ "uploadsEnabled": true }`. **`PUT /admin/settings`** with `{ "uploadsEnabled": false }` returns the settings, in the same shape.
 
 ## 7. Phase 8: reactions and comments
 

@@ -13,19 +13,21 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /** Reads videos with their owner, in one query, and decides who can see them (docs/api-contract.md section 3). */
 @Component
-class VideoQueries {
+public class VideoQueries {
 
     /** Condition of a public video (docs/data-model.md section 4). */
     static final String IS_PUBLIC = "status = 'READY' AND moderation_status = 'APPROVED' AND deleted_at IS NULL";
 
     private static final String SELECT = """
             SELECT v.id, v.title, v.description, v.duration_seconds, v.view_count, v.created_at, v.status,
-                   v.failure_reason, v.moderation_status, v.owner_id, u.display_name, u.avatar_url
+                   v.failure_reason, v.moderation_status, v.owner_id, u.display_name, u.avatar_url, u.can_upload
               FROM videos v JOIN users u ON u.id = v.owner_id
              WHERE\s""";
     private static final int MAX_LIMIT = 50;
@@ -43,7 +45,7 @@ class VideoQueries {
      *
      * @param caller null for a visitor
      */
-    VideoResponse visible(UUID id, CurrentUser caller) {
+    public VideoResponse visible(UUID id, CurrentUser caller) {
         return jdbc.sql(SELECT + "v.id = :id AND deleted_at IS NULL")
                 .param("id", id)
                 .query(this::map)
@@ -54,36 +56,68 @@ class VideoQueries {
     }
 
     /** @param cursor null for the first page */
-    VideoPage publicVideos(int limit, String cursor) {
-        return page(IS_PUBLIC, new HashMap<>(), limit, cursor);
+    VideoPage<VideoResponse> publicVideos(int limit, String cursor) {
+        return page(IS_PUBLIC, new HashMap<>(), Order.NEWEST_FIRST, limit, cursor, this::map, Function.identity());
     }
 
     /** @param cursor null for the first page */
-    VideoPage ownedBy(UUID owner, int limit, String cursor) {
-        return page("owner_id = :owner AND deleted_at IS NULL", new HashMap<>(Map.of("owner", owner)), limit, cursor);
+    VideoPage<VideoResponse> ownedBy(UUID owner, int limit, String cursor) {
+        return page(
+                "owner_id = :owner AND deleted_at IS NULL",
+                new HashMap<>(Map.of("owner", owner)),
+                Order.NEWEST_FIRST,
+                limit,
+                cursor,
+                this::map,
+                Function.identity());
     }
 
-    private VideoPage page(String condition, Map<String, Object> params, int limit, String cursor) {
+    /**
+     * READY videos with this moderation status, oldest first. Only for the admin.
+     *
+     * @param cursor null for the first page
+     */
+    public VideoPage<ModerationVideo> moderationQueue(ModerationStatus moderation, int limit, String cursor) {
+        return page(
+                "status = 'READY' AND moderation_status = :moderation AND deleted_at IS NULL",
+                new HashMap<>(Map.of("moderation", moderation.name())),
+                Order.OLDEST_FIRST,
+                limit,
+                cursor,
+                (row, number) -> new ModerationVideo(map(row, number), row.getBoolean("can_upload")),
+                ModerationVideo::video);
+    }
+
+    private <T> VideoPage<T> page(
+            String condition,
+            Map<String, Object> params,
+            Order order,
+            int limit,
+            String cursor,
+            RowMapper<T> mapper,
+            Function<T, VideoResponse> video) {
         if (limit < 1 || limit > MAX_LIMIT) {
             throw ApiException.validationFailed(Map.of("limit", "must be between 1 and " + MAX_LIMIT));
         }
         String sql = SELECT + condition;
         if (cursor != null) {
             PageCursor last = PageCursor.decode(cursor);
-            sql += " AND (v.created_at, v.id) < (:createdAt, :id)";
+            sql += " AND (v.created_at, v.id) " + order.after + " (:createdAt, :id)";
             params.put("createdAt", last.createdAt().atOffset(ZoneOffset.UTC));
             params.put("id", last.id());
         }
         // One more than requested tells whether there is another page
         params.put("limit", limit + 1);
-        List<VideoResponse> videos = jdbc.sql(sql + " ORDER BY v.created_at DESC, v.id DESC LIMIT :limit")
+        List<T> videos = jdbc.sql(sql + " ORDER BY v.created_at " + order.direction + ", v.id " + order.direction
+                        + " LIMIT :limit")
                 .params(params)
-                .query(this::map)
+                .query(mapper)
                 .list();
         if (videos.size() <= limit) {
-            return new VideoPage(videos, null);
+            return new VideoPage<>(videos, null);
         }
-        return new VideoPage(videos.subList(0, limit), PageCursor.after(videos.get(limit - 1)).encode());
+        PageCursor last = PageCursor.after(video.apply(videos.get(limit - 1)));
+        return new VideoPage<>(videos.subList(0, limit), last.encode());
     }
 
     private static boolean isPublic(VideoResponse video) {
@@ -115,5 +149,19 @@ class VideoQueries {
                 failure == null ? null : FailureReason.valueOf(failure),
                 moderation,
                 status == VideoStatus.UPLOADING ? createdAt.plus(uploads.retryWindow()) : null);
+    }
+
+    private enum Order {
+        NEWEST_FIRST("DESC", "<"),
+        OLDEST_FIRST("ASC", ">");
+
+        final String direction;
+        /** Compares a video with the cursor to know if it comes later. */
+        final String after;
+
+        Order(String direction, String after) {
+            this.direction = direction;
+            this.after = after;
+        }
     }
 }

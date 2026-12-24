@@ -24,6 +24,18 @@ public class UploadSlots {
                 .single();
     }
 
+    /**
+     * Blocks or unblocks the uploads of an account.
+     *
+     * @return false if the user does not exist
+     */
+    public boolean setCanUpload(UUID userId, boolean canUpload) {
+        return jdbc.sql("UPDATE users SET can_upload = :canUpload WHERE id = :id")
+                .param("canUpload", canUpload)
+                .param("id", userId)
+                .update() == 1;
+    }
+
     /** For display only: it can change right after. */
     Usage usage(UUID userId) {
         return jdbc.sql("SELECT can_upload, upload_slots_used AS slots_used FROM users WHERE id = :id")

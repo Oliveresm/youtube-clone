@@ -158,7 +158,7 @@ Sent to the `status` queue, which the backend consumes. The dispatcher sends `PR
 
 `reason` is `TOO_LONG`, `INVALID_VIDEO` or `TRANSCODE_FAILED`, and becomes `videos.failure_reason`. FFmpeg's own output goes only to the logs.
 
-Messages can arrive repeated or out of order; the state rules in `data-model.md` §4 handle both. If `TRANSCODE_COMPLETE` arrives for a deleted video, the backend deletes its converted files again.
+Messages can arrive repeated or out of order; the state rules in `data-model.md` §4 handle both. If `TRANSCODE_COMPLETE` arrives for a deleted or rejected video, the backend deletes its converted files again.
 
 ## 7. AWS resources
 

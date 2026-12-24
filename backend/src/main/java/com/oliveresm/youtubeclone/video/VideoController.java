@@ -31,13 +31,13 @@ class VideoController {
     }
 
     @GetMapping("/videos")
-    VideoPage list(
+    VideoPage<VideoResponse> list(
             @RequestParam(defaultValue = DEFAULT_LIMIT) int limit, @RequestParam(required = false) String cursor) {
         return videos.publicVideos(limit, cursor);
     }
 
     @GetMapping("/me/videos")
-    VideoPage listOwn(
+    VideoPage<VideoResponse> listOwn(
             @RequestAttribute(CurrentUser.ATTRIBUTE) CurrentUser user,
             @RequestParam(defaultValue = DEFAULT_LIMIT) int limit,
             @RequestParam(required = false) String cursor) {

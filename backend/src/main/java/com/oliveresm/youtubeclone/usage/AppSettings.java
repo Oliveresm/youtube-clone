@@ -16,4 +16,8 @@ public class AppSettings {
     public boolean uploadsEnabled() {
         return jdbc.sql("SELECT uploads_enabled FROM app_settings").query(Boolean.class).single();
     }
+
+    public void setUploadsEnabled(boolean enabled) {
+        jdbc.sql("UPDATE app_settings SET uploads_enabled = :enabled").param("enabled", enabled).update();
+    }
 }

@@ -11,7 +11,7 @@ import org.springframework.stereotype.Service;
 
 /** Edits and deletes videos (docs/api-contract.md section 5). */
 @Service
-class VideoService {
+public class VideoService {
 
     private static final Logger log = LoggerFactory.getLogger(VideoService.class);
 
@@ -63,11 +63,19 @@ class VideoService {
             videos.visible(id, user);
             throw new ApiException(ApiError.VIDEO_NOT_FINISHED);
         }
+        deleteFiles(id);
+    }
+
+    /**
+     * For a video that is already deleted or rejected in the database, with the change committed. If S3 fails, the
+     * video stays as it is and the files are left behind: repeating the rejection tries again, and the files of a
+     * deleted video have to be deleted by hand.
+     */
+    public void deleteFiles(UUID id) {
         try {
             files.deleteAll(id);
         } catch (RuntimeException e) {
-            // The video stays deleted. The files are left behind and have to be deleted by hand
-            log.error("Could not delete the files of deleted video {}", id, e);
+            log.error("Could not delete the files of deleted or rejected video {}", id, e);
         }
     }
 

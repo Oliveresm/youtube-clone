@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 /** Video object of docs/api-contract.md section 3. */
-record VideoResponse(
+public record VideoResponse(
         UUID id,
         String title,
         String description,
@@ -19,5 +19,5 @@ record VideoResponse(
         ModerationStatus moderationStatus,
         Instant uploadRetryUntil) {
 
-    record Owner(UUID id, String displayName, String avatarUrl) {}
+    public record Owner(UUID id, String displayName, String avatarUrl) {}
 }
