@@ -106,7 +106,7 @@ CREATE INDEX events_user_video ON events (user_id, video_id, occurred_at DESC);
 
 | From | To | Trigger |
 |---|---|---|
-| `UPLOADING` | `PROCESSING` | Message `PROCESSING_STARTED` |
+| `UPLOADING` | `PROCESSING` | Message `PROCESSING_STARTED`: the file was accepted and is waiting or converting |
 | `UPLOADING`, `PROCESSING` | `FAILED` | Message `TRANSCODE_ERROR`, or the cleanup job |
 | `UPLOADING`, `PROCESSING`, `FAILED` | `READY` | Message `TRANSCODE_COMPLETE` (clears `failure_reason`) |
 

@@ -1,0 +1,191 @@
+# Worker Contract (D5)
+
+How an uploaded file becomes a playable video. Limits are in `limits-and-abuse.md` and video states in `data-model.md`.
+
+The dispatcher and the worker are written in Python with `boto3`. The dispatcher is a zip Lambda; the worker is a container image.
+
+## 1. Flow
+
+```
+Browser ──> S3 raw/{videoId}.mp4
+              │ ObjectCreated
+              ▼
+        Dispatcher Lambda <── Schedule, every 5 min
+              ├── PROCESSING_STARTED ──> SQS status ──> Backend
+              ├── job ─────────────────> SQS jobs
+              └── RunTask ─────────────> Worker (Fargate Spot, FFmpeg)
+                                           ├── reads  <── SQS jobs, S3 raw
+                                           ├── output ──> S3 processed videos/{videoId}/
+                                           └── result ──> SQS status ──> Backend
+```
+
+The job message stays in the `jobs` queue until the worker finishes. That is what makes retries work: if the worker dies, SQS delivers the message again.
+
+| Question | Answer |
+|---|---|
+| Who detects a dead worker? | SQS. The worker stops renewing the message, so it becomes visible again within 5 min |
+| Who starts another one? | The dispatcher, on its 5 min schedule |
+| Where are the 3 attempts counted? | SQS (`maxReceiveCount = 3`), then the message goes to the DLQ |
+
+## 2. Dispatcher Lambda
+
+It has two triggers.
+
+**S3 event** (`ObjectCreated` on `raw/`):
+1. Read the object's metadata. If `upload-deadline` is missing or already past (compared with the current time, not the event's), log it and stop.
+2. Claim the video: write `claims/{videoId}` in the raw bucket with `If-None-Match: *`. The content is the `sequencer` of the S3 event.
+3. If S3 answers 412, a claim already exists. Same `sequencer`: Lambda is retrying this event, so continue. Different one: the file was uploaded again, so stop.
+4. Send `PROCESSING_STARTED` to the `status` queue, then the job message, then start a worker if needed. In this order, no video is converted without the backend having counted it.
+
+`PROCESSING_STARTED` means the upload was accepted, even if the job still has to wait its turn. A video that stays `UPLOADING` past its deadline was therefore never accepted and never cost anything.
+
+**Schedule** (every 5 min): start a worker if needed.
+
+**Start a worker if needed:** if the `jobs` queue has visible messages and no worker task is running or starting, call `RunTask` with one task. If there is no Spot capacity, do nothing: the next scheduled run tries again.
+
+Only one worker runs at a time. This keeps the account within its Fargate Spot vCPU quota and bounds the cost. A second worker started by a race finds the queue empty and exits.
+
+Job message:
+```json
+{ "videoId": "7d0f6a52-6f0c-4c57-9d39-2f1f0c1f7a11", "maxDurationSeconds": 900 }
+```
+
+### Signed metadata
+The backend adds these fields to the presigned POST, and its policy requires their exact values:
+
+| Field | Value |
+|---|---|
+| `x-amz-meta-upload-deadline` | Creation of the video + 2 h, in epoch seconds |
+| `x-amz-meta-max-duration-seconds` | 900, or 3600 for the admin |
+
+## 3. Worker
+
+A container with FFmpeg. It processes one job at a time and exits when a 20 s long poll returns nothing.
+
+For each job:
+1. If `videos/{videoId}/master.m3u8` already exists, an earlier attempt finished: skip to step 6.
+2. Download the file and validate it with ffprobe (section 4).
+3. Convert it and create the thumbnail (section 5).
+4. Upload segments, playlists and thumbnail.
+5. Upload `master.m3u8` **last**. Its presence means the output is complete.
+6. Send `TRANSCODE_COMPLETE`, then delete the job message. For step 1, the duration is read from the existing 360p playlist, with the same rounding and maximum.
+
+Rules:
+* **Heartbeat.** The queue's visibility timeout is 5 min. The worker renews it every minute while it works.
+* **Spot interruption.** On `SIGTERM`, stop FFmpeg, make the message visible immediately and exit. `stopTimeout` is 120 s. The next attempt starts from zero.
+* **Conversion timeout.** Twice the job's `maxDurationSeconds`. Spike 6 confirms or changes this value.
+* **Lifetime.** After 2 h the worker takes no new jobs, and after 5 h the process exits no matter what, so a stuck worker cannot run up costs indefinitely.
+* **Clean up** local files after every job.
+
+### What is retried
+
+| Problem | Action |
+|---|---|
+| ffprobe rejects the file | Send `TRANSCODE_ERROR`, delete the message. No retry |
+| FFmpeg fails or exceeds the timeout | Send `TRANSCODE_ERROR`, delete the message. No retry: the same file would fail again |
+| Spot interruption, crash, S3 or SQS error | Leave the message in the queue. SQS retries, up to 3 attempts, then DLQ and alarm |
+
+When a message reaches the DLQ nobody notifies the backend. Its cleanup job marks the video `STUCK` (`limits-and-abuse.md` §4).
+
+## 4. Validation
+
+* Read the file only as MP4 and only from local disk (`-f mov -protocol_whitelist file`). Otherwise a playlist disguised as a video could make FFmpeg request other addresses.
+* It must have a video stream. Audio is optional.
+* Duration must not exceed `maxDurationSeconds` (1 s of tolerance). FFmpeg also receives `-t maxDurationSeconds`, in case the file declares a false duration.
+
+The reported `durationSeconds` is the duration ffprobe reads from the original file, rounded up and never greater than `maxDurationSeconds`.
+
+## 5. Output
+
+Keys in the processed bucket, served by CloudFront under the same path:
+
+```
+videos/{videoId}/master.m3u8
+videos/{videoId}/360p/index.m3u8      videos/{videoId}/360p/seg_00000.ts ...
+videos/{videoId}/720p/index.m3u8      videos/{videoId}/720p/seg_00000.ts ...
+videos/{videoId}/thumbnail.jpg
+```
+
+| | 360p | 720p |
+|---|---|---|
+| Fits inside | 640×360 | 1280×720 |
+| Maximum video bitrate | 800 kbit/s | 2800 kbit/s |
+
+Both: H.264, AAC 128 kbit/s, 6 s segments, at most 30 fps, original aspect ratio. Vertical videos keep their shape. Smaller videos are enlarged, to keep the output always the same.
+
+Thumbnail: JPEG that fits inside 640×360, taken at 10% of the duration.
+
+| File | `Content-Type` |
+|---|---|
+| `.m3u8` | `application/vnd.apple.mpegurl` |
+| `.ts` | `video/mp2t` |
+| `.jpg` | `image/jpeg` |
+
+All use `Cache-Control: public, max-age=3600`. After a video is deleted or rejected, CloudFront can keep serving it for up to 1 h to someone who has its URL. This avoids cache invalidations and the permission they need.
+
+### Reference command
+Tested with FFmpeg 6.1 on horizontal, vertical and silent videos.
+
+```bash
+ffmpeg -nostdin -v error -y -protocol_whitelist file -f mov -i "$IN" -t "$MAX" \
+  -filter_complex "[0:v:0]fps='min(30,source_fps)',split=2[a][b];\
+[a]scale=640:360:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p[v360];\
+[b]scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p[v720]" \
+  -map "[v360]" -map 0:a:0 -map "[v720]" -map 0:a:0 \
+  -c:v libx264 -preset veryfast -crf 23 \
+  -maxrate:v:0 800k -bufsize:v:0 1600k -maxrate:v:1 2800k -bufsize:v:1 5600k \
+  -force_key_frames "expr:gte(t,n_forced*6)" -c:a aac -b:a 128k -ac 2 \
+  -f hls -hls_time 6 -hls_playlist_type vod \
+  -hls_segment_filename "$OUT/%v/seg_%05d.ts" -master_pl_name master.m3u8 \
+  -var_stream_map "v:0,a:0,name:360p v:1,a:1,name:720p" "$OUT/%v/index.m3u8"
+```
+
+Without audio: remove both `-map 0:a:0` and use `-var_stream_map "v:0,name:360p v:1,name:720p"`.
+
+## 6. Status messages
+
+Sent to the `status` queue, which the backend consumes. The dispatcher sends `PROCESSING_STARTED`; the worker sends the other two.
+
+```json
+{ "type": "PROCESSING_STARTED", "videoId": "7d0f6a52-6f0c-4c57-9d39-2f1f0c1f7a11" }
+```
+```json
+{ "type": "TRANSCODE_COMPLETE", "videoId": "7d0f6a52-6f0c-4c57-9d39-2f1f0c1f7a11", "durationSeconds": 612 }
+```
+```json
+{ "type": "TRANSCODE_ERROR", "videoId": "7d0f6a52-6f0c-4c57-9d39-2f1f0c1f7a11", "reason": "TOO_LONG" }
+```
+
+`reason` is `TOO_LONG`, `INVALID_VIDEO` or `TRANSCODE_FAILED`, and becomes `videos.failure_reason`. FFmpeg's own output goes only to the logs.
+
+Messages can arrive repeated or out of order; the state rules in `data-model.md` §4 handle both. If `TRANSCODE_COMPLETE` arrives for a deleted video, the backend deletes its converted files again.
+
+## 7. AWS resources
+
+| Resource | Configuration |
+|---|---|
+| Queue `jobs` | Visibility 5 min, `maxReceiveCount` 3, DLQ with alarm |
+| Queue `status` | DLQ with alarm. Only the dispatcher and the worker can write, through their IAM roles |
+| Raw bucket | `raw/` and `claims/` expire after 7 days; events only for `raw/` |
+| Worker task | Fargate Spot, 4 vCPU and 8 GB to start; spike 6 decides the final size |
+| Schedule | EventBridge **rule** with `rate(5 minutes)`, not EventBridge Scheduler: a rule needs no extra role |
+
+Permissions, nothing else:
+
+| Role | Allowed |
+|---|---|
+| Dispatcher | Read `raw/*`; read and write `claims/*`; send to `jobs` and read its attributes; send to `status`; `ecs:ListTasks`; `ecs:RunTask` on the worker task definition; `iam:PassRole` on the two worker roles |
+| Worker task | Read `raw/*`; read and write `videos/*` and list the processed bucket; receive, delete and change visibility in `jobs`; send to `status` |
+
+The worker opens files uploaded by strangers. It has no database access, no secrets and no inbound ports, and it runs as a non-root user.
+
+## 8. Acceptance tests
+
+1. A normal video ends `READY` and plays in both qualities.
+2. Vertical, silent, too long and corrupt files give the expected result.
+3. Uploading twice with the same permission produces one conversion.
+4. An object with a past `upload-deadline` is ignored.
+5. Stopping the task in the middle of a conversion leads to a second attempt that ends `READY`.
+6. A message that fails 3 times lands in the DLQ and the alert email arrives.
+
+**Spike 6 must answer,** with a real 15 min video: conversion time and memory with 2 and 4 vCPU, real cost, output size, and whether test 5 works.

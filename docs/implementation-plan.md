@@ -34,7 +34,7 @@ A design session with the user before any backend or frontend code. Output goes 
 ### Decisions taken
 These decisions are recorded here until D7 moves them into the documents that own them. Until then, where the architecture or requirements documents disagree with this list, this list is the latest decision.
 
-1. **Transcoder.** FFmpeg on Fargate Spot, one task per video (replaces MediaConvert). Output: HLS 360p and 720p, plus a thumbnail. Maximum file size 1 GB, enforced by S3 with `content-length-range` in the presigned POST. Maximum duration 15 min, validated with ffprobe, which also checks that the file is a valid video; reject the video if either check fails. Retries through SQS: 3 attempts, then DLQ.
+1. **Transcoder.** FFmpeg on Fargate Spot, one worker task at a time, which processes queued videos one by one and exits when the queue is empty (replaces MediaConvert). Output: HLS 360p and 720p, plus a thumbnail. Maximum file size 1 GB, enforced by S3 with `content-length-range` in the presigned POST. Maximum duration 15 min, validated with ffprobe, which also checks that the file is a valid video; reject the video if either check fails. Retries through SQS: 3 attempts, then DLQ.
 2. **Limits.**
    * Upload slots: 3 uploads per account, for the account's lifetime. Deleting a video does not return the slot. The slot is released only if the upload never completed; it is **not** released if the conversion fails (whether ffprobe rejects it or the conversion fails later).
    * Global brake on processed minutes: 120 per day and 600 per month. 15 min are reserved when the upload permission is signed. Settlement:
@@ -74,15 +74,15 @@ These decisions are recorded here until D7 moves them into the documents that ow
 - [x] Phase 8 endpoints: likes/dislikes and comments (designed here, built in Phase 8).
 
 **D5** `docs/worker-contract.md`
-- [ ] Worker input (message format) and output (HLS 360p/720p, thumbnail, paths in S3).
-- [ ] ffprobe validation and what the worker reports in each outcome (rejected, failed, succeeded, real duration).
-- [ ] Retries: 3 attempts, then DLQ.
-- [ ] **Open question:** if the Lambda calls RunTask and returns successfully, SQS deletes the message, so a later Spot interruption is not retried on its own. D5 must define who detects the dead task, who relaunches it, and where the 3 attempts are counted.
-- [ ] One conversion per video: repeated S3 events for the same `videoId` must not start more conversions (`docs/limits-and-abuse.md` §5.1).
-- [ ] Late uploads are ignored: objects that arrive after the signed upload deadline are not converted (§5.2).
-- [ ] Duration limit per video: the worker enforces the signed maximum duration (15 min, or 60 for the admin) without database access (§5.3).
-- [ ] Message types sent to the backend: `PROCESSING_STARTED`, `TRANSCODE_COMPLETE` and `TRANSCODE_ERROR` (the names already used in arch §5.1 and §6).
-- [ ] Confirm the output file names used in `docs/api-contract.md` §3: `videos/{videoId}/master.m3u8` and `videos/{videoId}/thumbnail.jpg`.
+- [x] Worker input (message format) and output (HLS 360p/720p, thumbnail, paths in S3).
+- [x] ffprobe validation and what the worker reports in each outcome (rejected, failed, succeeded, real duration).
+- [x] Retries: 3 attempts, then DLQ.
+- [x] **Open question:** if the Lambda calls RunTask and returns successfully, SQS deletes the message, so a later Spot interruption is not retried on its own. D5 must define who detects the dead task, who relaunches it, and where the 3 attempts are counted. *Answered in `docs/worker-contract.md` §1.*
+- [x] One conversion per video: repeated S3 events for the same `videoId` must not start more conversions (`docs/limits-and-abuse.md` §5.1).
+- [x] Late uploads are ignored: objects that arrive after the signed upload deadline are not converted (§5.2).
+- [x] Duration limit per video: the worker enforces the signed maximum duration (15 min, or 60 for the admin) without database access (§5.3).
+- [x] Message types sent to the backend: `PROCESSING_STARTED`, `TRANSCODE_COMPLETE` and `TRANSCODE_ERROR` (the names already used in arch §5.1 and §6).
+- [x] Confirm the output file names used in `docs/api-contract.md` §3: `videos/{videoId}/master.m3u8` and `videos/{videoId}/thumbnail.jpg`.
 
 **D3** `docs/frontend-spec.md`
 - [ ] Pages and flows: public list and watch (no login), Google login, upload, own videos (edit, delete).
@@ -92,12 +92,22 @@ These decisions are recorded here until D7 moves them into the documents that ow
 **D4** Build tool and tests, recorded in `AGENTS.md`
 - [ ] Backend build tool (Maven or Gradle), test tooling and package structure.
 - [ ] Frontend and worker build and test commands.
+- [x] Dispatcher and worker language: Python with `boto3` (`docs/worker-contract.md`).
+- [ ] Dispatcher and worker test tooling.
 
 **D7** Update the owning documents (only after D1 to D6 are approved)
-- [ ] Arch §5 and §6: MediaConvert → Fargate Spot worker; remove the MediaConvert EventBridge rules and the MediaConvert role; the dispatcher Lambda needs `ecs:RunTask` on the worker task definition and `iam:PassRole` limited to the worker's task role and execution role; add ECR and the worker task definition.
+- [ ] Arch §5 and §6: MediaConvert → Fargate Spot worker (`docs/worker-contract.md`); remove the MediaConvert EventBridge rules and the MediaConvert role; add ECR and the worker task definition. Add the `jobs` queue (visibility 5 min, `maxReceiveCount` 3) with its DLQ and DLQ alarm, next to the existing `status` queue. The dispatcher Lambda has two triggers: the S3 `ObjectCreated` event on `raw/` and an EventBridge schedule every 5 min. The dispatcher role and the worker task role get exactly the permissions of `docs/worker-contract.md` §7, nothing else (this replaces the Lambda IAM in arch §5.2 step 2).
 - [ ] Arch §8, presigned POST: it lasts 15 min (not "e.g. 5 minutes"), and its policy includes the `x-amz-meta-*` fields of `docs/limits-and-abuse.md` §5.
-- [ ] Arch §8, backend task role: add `s3:GetObject` on `raw-videos/raw/*`, `s3:ListBucket` on the raw bucket, `s3:DeleteObject` on the processed bucket, and `s3:ListBucket` on the processed bucket (to find the files of each video).
+- [ ] Arch §8, backend task role: add `s3:DeleteObject` on the processed bucket and `s3:ListBucket` on the processed bucket (to find the files of each video). The cleanup job does not look in S3, so the backend needs no read access to the raw bucket.
 - [ ] Arch §5.2 step 7 and §6: replace the 2-hour cron with the cleanup job of `docs/limits-and-abuse.md` §4.
+- [ ] Arch §5.1: remove `occurredAt`; the messages are the ones in `docs/worker-contract.md` §6.
+- [ ] Arch §5.2 step 5: `maxReceiveCount` 3 on the `jobs` queue; the `status` queue is written by the dispatcher and the worker through their IAM roles.
+- [ ] Arch §7: remove `mediaconvert` from the `iam:PassRole` list of the `infra` role. The 5 min schedule is an EventBridge rule, not EventBridge Scheduler.
+- [ ] Arch §9: remove MediaConvert and add the cost of the worker.
+- [ ] Requirements §1 and §3.3: remove MediaConvert and the email notification to the owner. The owner sees the failure on the page; the alert email goes only to the admin.
+- [ ] Requirements §3.3: replace "more than 2 hours" with a reference to `docs/limits-and-abuse.md` §4.
+- [ ] Requirements §4.1: clarify that "single task" refers to the API service.
+- [ ] Requirements, acceptance check 6: replace it with the tests of `docs/worker-contract.md` §8.
 - [ ] Requirements: add moderation; remove the byte quota, the release of the reservation on `FAILED`, "duration is not enforced" and the 500 MB limit (replaced by upload slots and processed minutes).
 - [ ] Move the "Decisions taken" above into the documents that own them, and remove that list from this file.
 
@@ -152,7 +162,7 @@ Build modules incrementally; the user applies and verifies each one. Details are
 
 ## Phase 5: Transcoding pipeline: TODO
 **Pending (from Phase 2):**
-* Spike 6: FFmpeg on Fargate Spot with a real 15-minute video, measuring time and cost, **before** building the worker.
+* Spike 6, **before** building the worker: FFmpeg on Fargate Spot with a real 15-minute video. It must answer what `docs/worker-contract.md` §8 asks: conversion time and memory with 2 and 4 vCPU, real cost, output size, and whether acceptance test 5 works (stopping the task mid-conversion leads to a second attempt that ends `READY`). Its results set the final worker task size (§7) and confirm or change the conversion timeout (§3).
 * Prevent duplicate conversions from repeated S3 events.
 * Verify the CloudWatch alarm → SNS email path.
 

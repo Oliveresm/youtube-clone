@@ -85,22 +85,22 @@ Each reservation is settled exactly once: lock the video row, and act only if `c
 
 | Outcome | Time charged | Slot |
 |---|---|---|
-| Upload never completed (`UPLOAD_EXPIRED`) | 0 | **Released** |
+| Upload never completed, or completed after its deadline (`UPLOAD_EXPIRED`) | 0 | **Released** |
 | Rejected by ffprobe (too long or not a valid video) | 0 | Kept |
 | Conversion failed or got stuck | 15 min | Kept |
-| `READY` | Real duration, rounded up to the second | Kept |
+| `READY` | Reported duration, never more than what was reserved | Kept |
 | Deleted by its owner later | No change | Kept |
 
 If a video marked `FAILED` later completes, it becomes `READY` but is not settled again.
 
 ### Cleanup job
-Runs every 10 min in the backend.
-* `UPLOADING` past its upload deadline (section 3) plus 10 min: check whether `raw/{videoId}.mp4` exists. If it does not, mark `FAILED` / `UPLOAD_EXPIRED` and release the slot. If it does, the upload completed but was never processed: mark `FAILED` / `STUCK` and keep the slot.
-* `PROCESSING` for more than 2 h, measured from `processing_started_at`: mark `FAILED` / `STUCK`.
+Runs every 10 min in the backend, the first time 10 min after it starts, so that pending messages are read first.
+* `UPLOADING` past its upload deadline (section 3) plus 10 min: mark `FAILED` / `UPLOAD_EXPIRED` and release the slot. A video leaves `UPLOADING` as soon as its file is accepted, so there is no need to look in S3.
+* `PROCESSING` for more than 24 h, measured from `processing_started_at`: mark `FAILED` / `STUCK`. The margin is wide because this time includes waiting for other videos and up to 3 attempts; the DLQ alarm warns the admin much earlier.
 
 ## 5. Requirements for the worker pipeline (D5)
 
-The backend signs the permission, but S3 events start the conversion without asking the backend. D5 must close these gaps, or the global brake can be bypassed:
+The backend signs the permission, but S3 events start the conversion without asking the backend. `worker-contract.md` §2 and §3 close these gaps; without them the global brake can be bypassed:
 
 1. **One conversion per video.** The same permission can be used to upload repeatedly during its 15 min. Repeated events for one `videoId` must not start more conversions.
 2. **Late uploads are ignored.** A very slow upload could finish after its slot was released. The permission carries a signed upload deadline; objects that arrive after it are not converted.
