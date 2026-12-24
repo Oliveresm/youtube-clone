@@ -1,0 +1,6 @@
+# Added to the real application.yaml, for every test. The tests of these two processes turn them on.
+app:
+  status-queue:
+    enabled: false
+  cleanup:
+    enabled: false

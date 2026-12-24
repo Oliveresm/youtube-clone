@@ -79,6 +79,25 @@ public class VideoService {
         }
     }
 
+    /**
+     * Deletes the files of a video that is deleted or rejected; any other video keeps them. For a conversion that
+     * finished after that (docs/worker-contract.md section 6). Must run outside a transaction.
+     *
+     * @throws RuntimeException if some file may still exist, so that the caller can try again
+     */
+    public void deleteFilesIfHidden(UUID id) {
+        boolean hidden = jdbc.sql("""
+                        SELECT deleted_at IS NOT NULL OR moderation_status = 'REJECTED' FROM videos WHERE id = :id
+                        """)
+                .param("id", id)
+                .query(Boolean.class)
+                .optional()
+                .orElse(false);
+        if (hidden) {
+            files.deleteAll(id);
+        }
+    }
+
     private static boolean isOwner(CurrentUser user, VideoResponse video) {
         return video.owner().id().equals(user.id());
     }

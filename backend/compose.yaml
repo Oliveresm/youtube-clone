@@ -19,11 +19,13 @@ services:
       timeout: 3s
       retries: 10
 
-  # SQS-compatible server. Its queues are configured in T3.6.
+  # SQS-compatible server. Its queues are in elasticmq.conf and start empty every time.
   elasticmq:
     image: softwaremill/elasticmq-native:1.7.1
     ports:
       - "127.0.0.1:9324:9324"
+    volumes:
+      - ./elasticmq.conf:/opt/elasticmq.conf:ro
 
 volumes:
   postgres-data:

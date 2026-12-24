@@ -92,6 +92,7 @@ Two Standard queues, each with its own DLQ and DLQ alarm (5.2 step 4):
 5. **Consumer (Spring Boot, reads `status`; SQS library: requirements §2):**
    * Standard SQS is at-least-once and unordered, so the consumer is **idempotent** and applies **monotonic transitions** (section 6).
    * Unknown `videoId`: log, acknowledge and discard (never retry into the DLQ).
+   * Before each receive it checks the database. While the database is down it does not read the queue, so an outage does not use up the attempts of good messages.
 6. **Cleanup job:** the backend `@Scheduled` job of `docs/limits-and-abuse.md` §4. Its updates are conditional, so two instances running during a rolling deploy are harmless.
 
 ### 5.3 Alerts

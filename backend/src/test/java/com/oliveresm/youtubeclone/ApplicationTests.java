@@ -2,6 +2,7 @@ package com.oliveresm.youtubeclone;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.oliveresm.youtubeclone.messaging.StatusConsumer;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -13,6 +14,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.ApplicationContext;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -36,6 +39,9 @@ class ApplicationTests {
 
     @Autowired
     private Flyway flyway;
+
+    @Autowired
+    private ApplicationContext context;
 
     @DynamicPropertySource
     static void firebase(DynamicPropertyRegistry registry) {
@@ -62,6 +68,13 @@ class ApplicationTests {
     @Test
     void flywayUsesTheApplicationDatabase() {
         assertThat(flyway.info().getInfoResult().database).isEqualTo(postgres.getDatabaseName());
+    }
+
+    /** They would change the data of the other tests. */
+    @Test
+    void theConsumerAndTheCleanupAreOffInTests() {
+        assertThat(context.getBeanProvider(StatusConsumer.class).stream()).isEmpty();
+        assertThat(context.getBeanProvider(ScheduledTaskHolder.class).stream()).isEmpty();
     }
 
     private HttpRequest.Builder request(String path) {

@@ -47,6 +47,19 @@ app:
     permission-expiry: 15m
     retry-window: 1h
     deadline: 2h
+  status-queue:
+    url: ${STATUS_QUEUE_URL}
+    # Wait after a failure of SQS or the database. It doubles up to the maximum
+    min-pause: 1s
+    max-pause: 1m
+  # docs/limits-and-abuse.md section 4
+  cleanup:
+    # Leaves time to read the pending messages first
+    initial-delay: 10m
+    interval: 10m
+    # Added to app.uploads.deadline
+    upload-margin: 10m
+    stuck-after: 24h
 
 ---
 # Defaults for the services of compose.yaml; environment variables still win.
@@ -68,3 +81,5 @@ app:
     region: ${AWS_REGION:us-east-1}
     raw-bucket: ${RAW_BUCKET:youtube-clone-local-raw}
     processed-bucket: ${PROCESSED_BUCKET:youtube-clone-local-processed}
+  status-queue:
+    url: ${STATUS_QUEUE_URL:http://localhost:9324/000000000000/status}
