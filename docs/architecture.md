@@ -6,7 +6,7 @@ This document is the single source of truth for **how** the system is built on A
 This is a **Cost-Optimized Cloud-Native Architecture** (~$25-$30 USD/month), not strictly serverless: it runs one 24/7 container and one relational database. It uses Public Subnets with strict Security Groups (SGs) to avoid ~$35/month NAT Gateway charges, and compensates with tight IAM, lifecycle policies and cost controls.
 
 ## 2. IaC Stacks
-Two independent OpenTofu stacks:
+Everything runs in the region `us-east-1`. Two independent OpenTofu stacks:
 
 * **`bootstrap` stack (applied once, never destroyed with the app):**
   * S3 state bucket: versioning on, Block Public Access on, SSE-S3 encryption, and a bucket policy that denies non-TLS requests. Access is controlled through IAM only: do **not** add principal-based `Deny` statements (they can lock the admin out). The `infra` role receives its permissions on this bucket in its own IAM policy.
@@ -20,7 +20,7 @@ Two independent OpenTofu stacks:
   * Custom VPC with **public subnets only**, spanning **2 AZs** (required by the RDS subnet group and useful for future growth).
   * Internet Gateway; no NAT Gateway.
 * **Compute (ECS Fargate Spot only):**
-  * Capacity provider: `FARGATE_SPOT` only, desired count 1. The provider must be associated with the cluster (`aws_ecs_cluster_capacity_providers`) and the service must reference it in its `capacity_provider_strategy`.
+  * Capacity provider: `FARGATE_SPOT` only. The API service has desired count 1; the worker is a separate task (section 5.2). The provider must be associated with the cluster (`aws_ecs_cluster_capacity_providers`) and the service must reference it in its `capacity_provider_strategy`.
   * Task size: **0.5 vCPU / 1 GB RAM** (Spring Boot needs the 1 GB).
   * Public IPv4 auto-assigned (~$3.60/month per IP; a rolling deploy briefly uses two).
   * **Accepted trade-off:** a Spot interruption or lack of Spot capacity causes minutes of downtime. SQS buffers events meanwhile, so no state updates are lost.
@@ -41,15 +41,15 @@ Two independent OpenTofu stacks:
 
 ## 4. Storage, CDN, and Frontend Delivery
 * **S3 Buckets (all private, Block Public Access on, `force_destroy = true`):**
-  * `frontend-hosting`: Next.js static export.
-  * `raw-videos`: Presigned POST uploads under `raw/{videoId}.mp4`. **CORS** allows `POST` only from the site origin: the CloudFront domain in production (taken from the distribution's domain name) and `http://localhost:3000` for local development. Lifecycle rule: delete objects after 7 days.
+  * `frontend-hosting`: the static files of the React + TypeScript + Vite single-page build (`docs/frontend-spec.md` §1).
+  * `raw-videos`: Presigned POST uploads under `raw/{videoId}.mp4`, and the dispatcher's claims under `claims/{videoId}`. **CORS** allows `POST` only from the site origin: the CloudFront domain in production (taken from the distribution's domain name) and `http://localhost:5173` for local development. Lifecycle and event notifications: `docs/worker-contract.md` §7.
   * `processed-videos`: HLS output and thumbnails, stored under the prefix **`videos/{videoId}/`** so the CloudFront path `/videos/*` maps 1:1 to the bucket keys.
   * **Bucket policies for `frontend-hosting` and `processed-videos`:** allow the service principal `cloudfront.amazonaws.com` to `s3:GetObject` on `bucket/*` **and** `s3:ListBucket` on the bucket, with condition `StringEquals AWS:SourceArn = <distribution ARN>`. `ListBucket` makes a missing object return **404** instead of 403. Create the policy after the Block Public Access resource (`depends_on`) to avoid conflicting concurrent updates.
 * **Amazon CloudFront (single distribution, OAC for both S3 origins):**
   * Origins use each bucket's **regional domain name** with OAC (`signing_behavior = always`, `sigv4`).
   * **Default `(*)` → `frontend-hosting`:** cache policy `Managed-CachingOptimized`.
-    * Next.js config: `output: 'export'`, `trailingSlash: true`. Video page is `/watch/?v=<id>`.
-    * A **CloudFront Function (viewer-request, `cloudfront-js-2.0`)** attached to this behavior only: if the URI ends with `/`, append `index.html`; else if the last path segment has no `.`, append `/index.html`. Paths with a file extension are not rewritten. Do not set `default_root_object`; the function handles `/`.
+    * Video page is `/watch?v=<id>`.
+    * A **CloudFront Function (viewer-request, `cloudfront-js-2.0`)** attached to this behavior only, with the rewrite rule of `docs/frontend-spec.md` §6: any path whose last segment has no file extension, `/` included, is rewritten to `/index.html`. Paths with a file extension are not rewritten. Do not set `default_root_object`; the function handles `/`.
     * **No global Custom Error Responses** (403/404 → `index.html`), because they apply to the whole distribution and would mask real API and HLS errors.
   * **`/api/*` → API Gateway** (custom origin: the API's default endpoint, HTTPS only, TLS 1.2; viewer protocol HTTPS only; all HTTP methods allowed):
     * Cache policy: `Managed-CachingDisabled`.
@@ -57,48 +57,44 @@ Two independent OpenTofu stacks:
     * The `/api` prefix reaches the origin unchanged (hence Spring `context-path=/api`).
   * **`/videos/*` → `processed-videos`:**
     * Cache policy `Managed-CachingOptimized`.
-    * Response Headers Policy with CORS (`GET`/`HEAD`/`OPTIONS`, `origin_override = true`) allowing only the **local development origin** (`http://localhost:3000`). In production the site and the videos share the CloudFront domain, so `hls.js` requests are same-origin and need no CORS; requests from any other origin receive no CORS header.
+    * Response Headers Policy with CORS (`GET`/`HEAD`/`OPTIONS`, `origin_override = true`) allowing only the **local development origin** (`http://localhost:5173`). In production the site and the videos share the CloudFront domain, so `hls.js` requests are same-origin and need no CORS; requests from any other origin receive no CORS header.
 
 ## 5. Asynchronous Video Pipeline (Event-Driven)
+A dispatcher Lambda queues each accepted upload and starts an FFmpeg worker on Fargate Spot. Their behavior, message formats, output keys and permissions are in `docs/worker-contract.md`; this section lists the AWS resources and how they connect.
 
-### 5.1 Message contract (SQS)
-Both producers write the same envelope to a single Standard queue:
-```json
-{ "type": "PROCESSING_STARTED | TRANSCODE_COMPLETE | TRANSCODE_ERROR",
-  "videoId": "<uuid>", "occurredAt": "<iso8601>" }
-```
-The Lambda produces `PROCESSING_STARTED`. For MediaConvert events there are **two EventBridge rules, one per status**, because an input transformer cannot translate a value (`COMPLETE` → `TRANSCODE_COMPLETE`); the `type` is a literal in each rule's template:
-* Input paths: `videoId = $.detail.userMetadata.videoId`, `time = $.time`.
-* `COMPLETE` rule template: `{"type":"TRANSCODE_COMPLETE","videoId":"<videoId>","occurredAt":"<time>"}`.
-* `ERROR` rule template: `{"type":"TRANSCODE_ERROR","videoId":"<videoId>","occurredAt":"<time>"}`.
+### 5.1 Queues (SQS)
+Two Standard queues, each with its own DLQ and DLQ alarm (5.2 step 4):
+* `jobs`: one message per accepted upload, read by the worker. Format: `docs/worker-contract.md` §2.
+* `status`: status messages for the backend (`PROCESSING_STARTED`, `TRANSCODE_COMPLETE`, `TRANSCODE_ERROR`). Format: `docs/worker-contract.md` §6.
 
 ### 5.2 Flow
-1. **Trigger:** `s3:ObjectCreated:Post` on `raw-videos` (prefix `raw/`, suffix `.mp4`) invokes the Lambda.
-2. **Lambda:**
-   * Parses and validates `videoId` (UUID) from the key.
-   * Calls MediaConvert `CreateJob` with **`ClientRequestToken = videoId`** (a duplicate S3 event cannot create a second job) and `UserMetadata.videoId`.
-   * Sends `PROCESSING_STARTED` to SQS.
-   * IAM: `s3:GetObject` on `raw/*`, `mediaconvert:CreateJob`, `sqs:SendMessage` on the queue, **`iam:PassRole`** restricted to the MediaConvert role.
+1. **Triggers of the dispatcher Lambda:**
+   * `s3:ObjectCreated:Post` on `raw-videos` (prefix `raw/`, suffix `.mp4`).
+   * An EventBridge **rule** with `rate(5 minutes)`. It is not EventBridge Scheduler: a rule needs no extra role.
+   * Both invoke the Lambda asynchronously, allowed by Lambda resource-based permissions for `s3.amazonaws.com` and `events.amazonaws.com`.
+2. **Dispatcher Lambda** (Python, zip package):
+   * Behavior: `docs/worker-contract.md` §2.
+   * IAM: exactly the dispatcher permissions of `docs/worker-contract.md` §7, nothing else.
    * Failure handling: asynchronous invocation **OnFailure destination (or DLQ)** configured, with a CloudWatch alarm that notifies the `alerts` topic (section 5.3).
-3. **MediaConvert:** few renditions (cost scales per rendition), outputs HLS to `s3://processed-videos/videos/{videoId}/` and extracts a thumbnail.
-4. **EventBridge rules (two):** each matches `source = aws.mediaconvert`, `detail-type = MediaConvert Job State Change`, `detail.status` = `COMPLETE` (or `ERROR`), and `detail.userMetadata.videoId` exists (`{"exists": true}`). Events without `videoId` or with other statuses (e.g. `PROGRESSING`) are not delivered. Target: the SQS queue, with the input transformer from 5.1.
-5. **SQS (Standard):** resource policy allows `events.amazonaws.com` `sqs:SendMessage` with condition `ArnEquals aws:SourceArn` listing **both rule ARNs**. Queue settings: `visibility_timeout_seconds` greater than the consumer's processing time (e.g. 60), long polling (`receive_wait_time_seconds = 20`). Attached **DLQ** via redrive policy (`maxReceiveCount` ~5; a message moves to the DLQ when it would be received more times than that). **CloudWatch Alarm** on the DLQ: `AWS/SQS` `ApproximateNumberOfMessagesVisible` > 0, period 60 s, `treat_missing_data = notBreaching`, action = the `alerts` topic.
-6. **Consumer (Spring Boot `@SqsListener`):**
+3. **Worker** (FFmpeg container):
+   * Behavior, validation and output: `docs/worker-contract.md` §3 to §5. It writes to `processed-videos` under `videos/{videoId}/`.
+   * Image in its own ECR repository. ECS task definition for Fargate, started with `RunTask` on the `FARGATE_SPOT` capacity provider of the cluster. Task size and `stopTimeout`: `docs/worker-contract.md` §3 and §7.
+   * Two roles: an execution role (ECR pull, CloudWatch Logs) and a task role with exactly the worker permissions of `docs/worker-contract.md` §7.
+   * Network: public subnets with an auto-assigned public IPv4 (there is no NAT Gateway, so this is how it reaches ECR, S3 and SQS), and its own security group with no ingress rules and open egress.
+4. **SQS:**
+   * `jobs`: `visibility_timeout_seconds = 300` (the worker renews it while it works), redrive to its DLQ with `maxReceiveCount = 3`.
+   * `status`: `visibility_timeout_seconds` greater than the consumer's processing time (e.g. 60), long polling (`receive_wait_time_seconds = 20`), redrive to its DLQ with `maxReceiveCount` ~5. No resource policy: only the dispatcher and worker roles can send to it, through their IAM policies.
+   * A message moves to the DLQ when it would be received more times than `maxReceiveCount`. **CloudWatch Alarm** on each DLQ: `AWS/SQS` `ApproximateNumberOfMessagesVisible` > 0, period 60 s, `treat_missing_data = notBreaching`, action = the `alerts` topic.
+5. **Consumer (Spring Boot `@SqsListener` on `status`):**
    * Standard SQS is at-least-once and unordered, so the consumer is **idempotent** and applies **monotonic transitions** (section 6).
    * Unknown `videoId`: log, acknowledge and discard (never retry into the DLQ).
-7. **Limbo recovery:** `@Scheduled` job marks videos stuck in `UPLOADING` or `PROCESSING` for more than 2 hours as `FAILED` using a **conditional UPDATE**, so two instances running during a rolling deploy are harmless. Marking `FAILED` also releases the user's quota reservation.
+6. **Cleanup job:** the backend `@Scheduled` job of `docs/limits-and-abuse.md` §4. Its updates are conditional, so two instances running during a rolling deploy are harmless.
 
 ### 5.3 Alerts
-One SNS topic `alerts` in the `main` stack with an email subscription (variable `alert_email`; the subscription must be confirmed from the email). It is used by the DLQ alarm and the Lambda failure alarm. The Budget does not use it (it has its own email notifications).
+One SNS topic `alerts` in the `main` stack with an email subscription (variable `alert_email`, the admin's address; the subscription must be confirmed from the email). It is used by the two DLQ alarms and the dispatcher failure alarm. Video owners get no email; they see failures in the application. The Budget does not use this topic (it has its own email notifications).
 
 ## 6. Video State Rules
-* Order: `UPLOADING` < `PROCESSING` < `READY`. `FAILED` is a side state.
-* Rules, enforced in SQL (`UPDATE ... WHERE status IN (...)`):
-  * `PROCESSING_STARTED`: only applies if current status is `UPLOADING`.
-  * `TRANSCODE_COMPLETE`: applies from `UPLOADING`, `PROCESSING` **or `FAILED`** (a late success overrides a cron timeout), never downgrades from `READY`.
-  * `TRANSCODE_ERROR`: applies from `UPLOADING` or `PROCESSING`; never overrides `READY`.
-  * Cron: only `UPLOADING`/`PROCESSING` older than 2 hours → `FAILED`.
-* This makes `READY` arriving before `PROCESSING` (backend was down) harmless.
+Video states, their allowed transitions and how they are enforced in SQL: `docs/data-model.md` §4. The cleanup job that marks unfinished videos `FAILED`: `docs/limits-and-abuse.md` §4.
 
 ## 7. Infrastructure as Code & CI/CD
 * **Remote state:** one S3 bucket created by the `bootstrap` stack, OpenTofu 1.10+ native locking (`use_lockfile = true`), SSE-S3. State keys: `bootstrap/terraform.tfstate` and `main/terraform.tfstate`. The `bootstrap` stack starts with local state (never committed) and is migrated to the bucket once the bucket exists. The state holds plaintext generated secrets (RDS password), so the bucket is tightly restricted.
@@ -108,29 +104,29 @@ One SNS topic `alerts` in the `main` stack with an email subscription (variable 
   * **`infra` role:** `sub = repo:Oliveresm@168473084/youtube-clone@1442530437:environment:infra`. The GitHub Environment `infra` requires **manual approval**. Since `tofu apply` creates IAM resources, this role is effectively admin: the approval gate, a permissions boundary and the exact `sub` are the mitigations.
 * **CI roles: names and permissions (decided).** Roles are named `youtube-clone-app-deploy` and `youtube-clone-infra`. The OIDC provider is `https://token.actions.githubusercontent.com` with client id `sts.amazonaws.com`. Trust policies use `StringEquals` (no wildcards) on both `aud` and `sub`.
   * `youtube-clone-app-deploy` starts with **no permissions**; they are added in Phase 7 (T7.1) once ECR, ECS and CloudFront exist.
-  * `youtube-clone-infra` permissions: the managed policy `PowerUserAccess` (it already covers S3, including the `main/*` state and lock file in the state bucket) plus an inline IAM policy limited to roles and policies named `youtube-clone-*` (create, update, tag, delete, attach/detach, inline policies, and `iam:PassRole` only to `ecs-tasks`, `lambda` and `mediaconvert`). **Every IAM role or policy created by `main` must be named `youtube-clone-*`.**
+  * `youtube-clone-infra` permissions: the managed policy `PowerUserAccess` (it already covers S3, including the `main/*` state and lock file in the state bucket) plus an inline IAM policy limited to roles and policies named `youtube-clone-*` (create, update, tag, delete, attach/detach, inline policies, and `iam:PassRole` only to `ecs-tasks` and `lambda`). **Every IAM role or policy created by `main` must be named `youtube-clone-*`.**
   * `youtube-clone-infra` permissions boundary: an Allow on everything plus explicit Deny on: any IAM action on the two CI roles, the OIDC provider and the boundary policy itself (`youtube-clone-infra-boundary`, otherwise the role could rewrite its own limits through `iam:CreatePolicyVersion`), `iam:CreateUser` and access keys, changes to the state bucket's configuration or deletion, **writes and deletes on the `bootstrap/` keys of the state bucket** (only `main/` is writable by this role), changes to AWS Budgets, and Organizations and account-level actions.
   * **Limits of this design:** the boundary protects the bootstrap resources. It does not stop the `infra` role from creating other powerful `youtube-clone-*` roles, so it remains effectively an admin role; the manual approval on the `infra` environment and the exact `sub` are the real protection.
 * **Operational controls:** CloudWatch log retention 7 days; ECR lifecycle policy for untagged/old images.
 
 ## 8. Identity, Configuration & Security Notes
 * Spring Security Resource Server validates signature (Google JWKS), **issuer** (`https://securetoken.google.com/<project-id>`) and **audience** (`<project-id>`).
-* **Configuration vs secrets:** non-secret configuration (Firebase project ID, bucket names, queue URL, region) is passed as environment variables in the task definition. Secrets are stored in SSM Parameter Store and injected through the task definition's `secrets` field.
+* **Configuration vs secrets:** non-secret configuration (Firebase project ID, bucket names, queue URL, region) is passed as environment variables in the task definition. Secrets are stored in SSM Parameter Store and injected through the task definition's `secrets` field. The admin Firebase UID list (`docs/limits-and-abuse.md` §2) is an SSM parameter injected the same way.
 * ECS uses **two roles**:
   * **Execution role** (used by ECS to start the task): ECR pull, CloudWatch Logs, and `ssm:GetParameters` on the app parameters, because secrets declared in the task definition's `secrets` field are resolved at task start by this role, not by the task role.
-  * **Task role** (used by the application, least privilege): `s3:PutObject` on `raw-videos/raw/*` (needed for the presigned POST to be valid), and `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:GetQueueAttributes` on the pipeline queue.
-* Presigned POST policy conditions: `bucket`, fixed `key`, `content-length-range`, `Content-Type`, `success_action_status`, `x-amz-algorithm`, `x-amz-credential`, `x-amz-date`, `x-amz-security-token`, short expiration (e.g. 5 minutes). Every form field sent (except `file`, `policy` and `x-amz-signature`) must have a matching condition, and `x-amz-security-token` must be both a form field and a condition (the task role uses temporary credentials). The `file` field goes last in the form.
+  * **Task role** (used by the application, least privilege): `s3:PutObject` on `raw-videos/raw/*` (needed for the presigned POST to be valid); `s3:DeleteObject` on `processed-videos/videos/*` and `s3:ListBucket` on `processed-videos` (to find and delete the files of a deleted or rejected video); and `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:GetQueueAttributes` on the `status` queue. It needs no read access to `raw-videos`: the cleanup job does not look in S3.
+* Presigned POST policy conditions: `bucket`, fixed `key`, `content-length-range` (upper bound = the file size limit of `docs/limits-and-abuse.md` §1 and §2, not the declared size), `Content-Type`, `success_action_status`, the exact values of the `x-amz-meta-*` fields of `docs/worker-contract.md` §2 (required by `docs/limits-and-abuse.md` §5), `x-amz-algorithm`, `x-amz-credential`, `x-amz-date`, `x-amz-security-token`, and an expiration of 15 minutes. Every form field sent (except `file`, `policy` and `x-amz-signature`) must have a matching condition, and `x-amz-security-token` must be both a form field and a condition (the task role uses temporary credentials). The `file` field goes last in the form.
 * S3 CORS on `raw-videos` is only a browser convenience (response readability for one origin); it is not an access control. The real controls are the signed policy and the least-privilege role.
 
 ## 9. Estimated Monthly Cost
 | Item | Approx. USD |
 |---|---|
 | RDS `db.t4g.micro` + storage | 12-15 |
-| Fargate Spot (0.5 vCPU / 1 GB) | 5-8 |
+| Fargate Spot API task (0.5 vCPU / 1 GB) | 5-8 |
 | Public IPv4 | ~3.6 |
 | Cloud Map private DNS namespace (Route 53 hosted zone) | ~0.5 |
-| S3, CloudFront, logs, SQS, Lambda | ~2 |
-| MediaConvert | usage-based (the main variable) |
-| **Total (excluding MediaConvert)** | **~25** |
+| S3, CloudFront, logs, SQS, Lambda, ECR | ~2 |
+| Worker (Fargate Spot, FFmpeg) | usage-based (the main variable), bounded by the 600 min/month brake of `docs/limits-and-abuse.md` §1; spike 6 measures the real cost |
+| **Total (excluding the worker)** | **~25** |
 
 RDS free tier eligibility depends on account age and the current AWS free tier terms; verify for your account.
