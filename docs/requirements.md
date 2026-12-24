@@ -9,7 +9,7 @@ The application is a video streaming platform using adaptive bitrate streaming (
 
 ## 2. Technology Stack
 * **Frontend:** React, TypeScript and Vite (single-page application), plain CSS with CSS Modules (`docs/frontend-spec.md` §1). The video route uses a query parameter (`/watch?v=<id>`); no dynamic route segments.
-* **Backend:** Java 17, Spring Boot 4.2.x (latest patch), Spring Security (OAuth2 Resource Server). For SQS: Spring Cloud AWS 4.3.x (`io.awspring.cloud`) if it has a final release when T3.6 starts; otherwise the AWS SDK for Java v2 directly (`SqsClient` with long polling). No pre-release versions. The choice is made in the first step of T3.6 (`docs/implementation-plan.md`).
+* **Backend:** Java 17, Spring Boot 4.2.x (latest patch), Spring Security (OAuth2 Resource Server). The `auth` module of the AWS SDK for Java v2 finds the credentials that sign the presigned POST; the signature itself is manual (arch §8). For SQS: Spring Cloud AWS 4.3.x (`io.awspring.cloud`) if it has a final release when T3.6 starts; otherwise the AWS SDK for Java v2 directly (`SqsClient` with long polling). No pre-release versions. The choice is made in the first step of T3.6 (`docs/implementation-plan.md`).
 * **Video pipeline:** Python 3.13 with `boto3`: a dispatcher Lambda and an FFmpeg worker container on Fargate Spot (`docs/worker-contract.md`).
 * **Database:** PostgreSQL 17 on Amazon RDS, and the same major version in Docker Compose and Testcontainers (`docs/data-model.md`).
 * **Authentication:** Firebase Authentication (JWT).

@@ -17,6 +17,37 @@ public class ProcessingUsage {
     }
 
     /**
+     * Reserves time in the counters of a day and its month. Locks the day and then the month, so the caller must
+     * already hold the user.
+     *
+     * @return false if a limit is reached. The day may already be counted, so the caller must roll back
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean reserve(LocalDate day, long seconds, long dayLimit, long monthLimit) {
+        LocalDate month = day.withDayOfMonth(1);
+        jdbc.sql("""
+                        INSERT INTO processing_usage (period_type, period_start)
+                        VALUES ('DAY', :day), ('MONTH', :month) ON CONFLICT DO NOTHING
+                        """)
+                .param("day", day)
+                .param("month", month)
+                .update();
+        return add("DAY", day, seconds, dayLimit) && add("MONTH", month, seconds, monthLimit);
+    }
+
+    private boolean add(String periodType, LocalDate periodStart, long seconds, long limit) {
+        return jdbc.sql("""
+                        UPDATE processing_usage SET used_seconds = used_seconds + :seconds
+                         WHERE period_type = :type AND period_start = :start AND used_seconds + :seconds <= :limit
+                        """)
+                .param("seconds", seconds)
+                .param("type", periodType)
+                .param("start", periodStart)
+                .param("limit", limit)
+                .update() == 1;
+    }
+
+    /**
      * Returns reserved time to the counters of the day it was reserved. Locks the day and then the month, so the
      * caller must already hold the video and the user, if it needs them.
      */

@@ -40,14 +40,17 @@ An upload request is accepted only if all of these hold, checked in this order:
 
 ### Admin
 * An account is admin when its Firebase UID (`sub`) is in the configured list. The list lives in SSM Parameter Store and reaches the backend as an environment variable. It is never committed or stored in the database.
-* The admin is exempt from slots, the one-upload-at-a-time rule, the global brake, `uploads_enabled`, moderation and comment limits. Admin uploads reserve 0 seconds and do not touch the counters.
+* The admin is exempt from slots, the one-upload-at-a-time rule, the global brake, `uploads_enabled`, `can_upload`, moderation and comment limits. Admin uploads reserve 0 seconds and do not touch the counters.
 * Technical ceilings still apply to the admin: 60 min and 5 GB per video (5 GB is the S3 maximum for a single POST).
 
 ## 3. Reservation
 
-It happens when the upload permission is signed, in one database transaction. Each step is a conditional `UPDATE`: if it changes 0 rows, the limit is reached and the whole transaction rolls back. This is what stops simultaneous requests from exceeding a limit.
+It happens when the upload permission is signed, in one database transaction. The permission is signed first, so a failed signature reserves nothing. Each step is a conditional `UPDATE`: if it changes 0 rows, the limit is reached and the whole transaction rolls back. This is what stops simultaneous requests from exceeding a limit.
 
 ```sql
+-- 0. Lock the user, then check can_upload and "no other upload in progress" again
+SELECT can_upload FROM users WHERE id = :user_id FOR NO KEY UPDATE;
+
 -- 1. Take a slot
 UPDATE users SET upload_slots_used = upload_slots_used + 1
  WHERE id = :user_id AND can_upload AND upload_slots_used < :max_slots;
@@ -69,6 +72,8 @@ VALUES (:video_id, :user_id, :title, :description, 900, :day);
 
 **Lock order, always:** video, user, day counter, month counter. Keeping it the same everywhere avoids deadlocks.
 
+**An upload in progress is checked twice:** before any lock, so the request does not wait for an open settlement, and again with the user locked. Without the second check, a request that passed the first one before another upload was created could reach the insert while that upload is being settled: the insert would wait for the settlement on the unique index, and the settlement would wait for the user.
+
 Three different times apply to an upload, all counted from the creation of the video except the first:
 
 | Time | Value | Meaning |
@@ -76,6 +81,8 @@ Three different times apply to an upload, all counted from the creation of the v
 | Permission expiry | 15 min after signing | S3 accepts the start of an upload until then |
 | Retry window | 1 h | The owner can request a new permission for the **same** video, without using another slot |
 | Upload deadline | 2 h | The object must be in S3 by then; this is the signed value of section 5.2, and it does not change when a new permission is issued |
+
+A new permission also requires `uploads_enabled` and `can_upload` (the admin is exempt), so the emergency switch stops every new permission. Permissions that were already signed still work in S3 until they expire, 15 min at most, because S3 does not ask the backend.
 
 There is no "cancel upload" action: a cancelled permission would still work in S3 and would produce a conversion nobody counted.
 

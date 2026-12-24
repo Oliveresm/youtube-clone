@@ -3,9 +3,7 @@ package com.oliveresm.youtubeclone.config;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.net.URI;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.AccessDeniedException;
@@ -32,17 +30,16 @@ class SecurityProblemHandler implements AuthenticationEntryPoint, AccessDeniedHa
             throws IOException {
         // The reason is not revealed to the caller
         response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
-        write(response, HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "A valid sign-in is required.");
+        write(response, ApiError.UNAUTHENTICATED);
     }
 
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException exception)
             throws IOException {
         if (isVerifiedUser(SecurityContextHolder.getContext().getAuthentication())) {
-            write(response, HttpStatus.FORBIDDEN, "FORBIDDEN", "You are not allowed to do this.");
+            write(response, ApiError.FORBIDDEN);
         } else {
-            write(response, HttpStatus.FORBIDDEN, "EMAIL_NOT_VERIFIED",
-                    "A Google account with a verified email is required.");
+            write(response, ApiError.EMAIL_NOT_VERIFIED);
         }
     }
 
@@ -52,14 +49,9 @@ class SecurityProblemHandler implements AuthenticationEntryPoint, AccessDeniedHa
                         .anyMatch(authority -> SecurityConfig.ROLE_USER.equals(authority.getAuthority()));
     }
 
-    private void write(HttpServletResponse response, HttpStatus status, String code, String detail)
-            throws IOException {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
-        problem.setType(URI.create("about:blank"));
-        problem.setTitle(status.getReasonPhrase());
-        problem.setProperty("code", code);
-
-        response.setStatus(status.value());
+    private void write(HttpServletResponse response, ApiError error) throws IOException {
+        ProblemDetail problem = error.toProblem();
+        response.setStatus(problem.getStatus());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         json.writeValue(response.getOutputStream(), problem);
     }

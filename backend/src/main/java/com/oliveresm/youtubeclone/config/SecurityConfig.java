@@ -32,9 +32,9 @@ import org.springframework.security.web.SecurityFilterChain;
 public class SecurityConfig {
 
     /** Google account with a verified email. A valid token without this role is treated as a visitor. */
-    static final String ROLE_USER = "ROLE_USER";
+    public static final String ROLE_USER = "ROLE_USER";
 
-    static final String ROLE_ADMIN = "ROLE_ADMIN";
+    public static final String ROLE_ADMIN = "ROLE_ADMIN";
 
     @Bean
     SecurityFilterChain securityFilterChain(

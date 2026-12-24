@@ -104,7 +104,7 @@ Response 201:
   }
 }
 ```
-`video` is the full object from section 3, shortened here. Errors, in order: the table in `limits-and-abuse.md` §2.
+`video` is the full object from section 3, shortened here. Errors, in order: the table in `limits-and-abuse.md` §2, with 400 `VALIDATION_FAILED` right after `EMAIL_NOT_VERIFIED`.
 
 ### Flow in the browser
 1. Accept only MP4 files. Read duration and size, and warn before calling the API if they exceed the limits given by `GET /me`.
@@ -112,7 +112,9 @@ Response 201:
 3. Send `multipart/form-data` to `upload.url` with **every** field unchanged and the file **last**. The Firebase token is never sent to S3. S3 answers 2xx on success.
 4. Go to "My videos" and poll `GET /me/videos` every 10 s while any video is `UPLOADING` or `PROCESSING`. There is no "upload finished" call: the backend learns it from the queue.
 
-If the upload is interrupted, call `POST /videos/{id}/upload-permission`. It returns only the `upload` object, uses no slot, and works while the video is `UPLOADING` and before `uploadRetryUntil`; otherwise 409 `UPLOAD_WINDOW_CLOSED`. After a 409 `UPLOAD_IN_PROGRESS`, the unfinished video is in `GET /me/videos`.
+If the upload is interrupted, call `POST /videos/{id}/upload-permission`. It returns 200 with only the content of the `upload` object (`url`, `fields` and `expiresAt`), uses no slot, and works while the video is `UPLOADING` and before `uploadRetryUntil`; otherwise 409 `UPLOAD_WINDOW_CLOSED`. After a 409 `UPLOAD_IN_PROGRESS`, the unfinished video is in `GET /me/videos`.
+
+Its errors, in order: 401 and 403 `EMAIL_NOT_VERIFIED`; 404 `NOT_FOUND`, or 403 `FORBIDDEN` for a caller who can see the video but does not own it (section 1); 503 `UPLOADS_DISABLED`; 403 `UPLOAD_NOT_ALLOWED`; 409 `UPLOAD_WINDOW_CLOSED`. The admin is exempt from `UPLOADS_DISABLED` and `UPLOAD_NOT_ALLOWED`, but can only renew their own uploads.
 
 ## 5. Other endpoints
 
