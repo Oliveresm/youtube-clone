@@ -1,0 +1,29 @@
+# Local services only. The credentials below are not used anywhere else.
+name: youtube-clone
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: youtube_clone
+      POSTGRES_USER: youtube_clone
+      POSTGRES_PASSWORD: local
+    ports:
+      # 5434 avoids a clash with a PostgreSQL already installed on the host
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U youtube_clone -d youtube_clone"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # SQS-compatible server. Its queues are configured in T3.6.
+  elasticmq:
+    image: softwaremill/elasticmq-native:1.7.1
+    ports:
+      - "127.0.0.1:9324:9324"
+
+volumes:
+  postgres-data:

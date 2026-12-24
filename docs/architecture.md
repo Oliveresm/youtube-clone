@@ -89,7 +89,7 @@ Two Standard queues, each with its own DLQ and DLQ alarm (5.2 step 4):
    * `jobs`: `visibility_timeout_seconds = 300` (the worker renews it while it works), redrive to its DLQ with `maxReceiveCount = 3`.
    * `status`: `visibility_timeout_seconds` greater than the consumer's processing time (e.g. 60), long polling (`receive_wait_time_seconds = 20`), redrive to its DLQ with `maxReceiveCount` ~5. No resource policy: only the dispatcher and worker roles can send to it, through their IAM policies.
    * A message moves to the DLQ when it would be received more times than `maxReceiveCount`. **CloudWatch Alarm** on each DLQ: `AWS/SQS` `ApproximateNumberOfMessagesVisible` > 0, period 60 s, `treat_missing_data = notBreaching`, action = the `alerts` topic.
-5. **Consumer (Spring Boot `@SqsListener` on `status`):**
+5. **Consumer (Spring Boot, reads `status`; SQS library: requirements §2):**
    * Standard SQS is at-least-once and unordered, so the consumer is **idempotent** and applies **monotonic transitions** (section 6).
    * Unknown `videoId`: log, acknowledge and discard (never retry into the DLQ).
 6. **Cleanup job:** the backend `@Scheduled` job of `docs/limits-and-abuse.md` §4. Its updates are conditional, so two instances running during a rolling deploy are harmless.

@@ -103,10 +103,10 @@ A design session with the user before any backend or frontend code. Output goes 
 
 ---
 
-## Phase 3: Backend (local first): TODO
-**T3.1 Skeleton.** Spring Boot, Spring Security, Flyway, `server.servlet.context-path=/api`, actuator health only. Versions: requirements §2. Local services in `backend/compose.yaml` (PostgreSQL and ElasticMQ, `AGENTS.md` D4). Configuration through the environment variables of arch §8.
-**First step:** check in the official documentation that Spring Boot 4.1.x, Spring Cloud AWS 4.1.x and Java 17 are compatible. If they are not, stop and tell the user before writing code.
-*Done when:* the compatibility check is reported, the app starts locally with `backend/compose.yaml` and `/api/actuator/health` is UP.
+## Phase 3: Backend (local first): IN PROGRESS
+**T3.1 Skeleton: DONE.** Spring Boot, Spring Security, Flyway, `server.servlet.context-path=/api`, actuator health only. Versions: requirements §2. Local services in `backend/compose.yaml` (PostgreSQL and ElasticMQ, `AGENTS.md` D4). Configuration through the environment variables of arch §8.
+Spring Cloud AWS is not added here (see T3.6).
+*Done when:* the app starts locally with `backend/compose.yaml` and `/api/actuator/health` is UP.
 
 **T3.2 JWT validation** (arch §8).
 *Done when:* tests reject wrong issuer, wrong audience and bad signature.
@@ -124,7 +124,8 @@ A design session with the user before any backend or frontend code. Output goes 
 *Done when:* tests show that every `/admin/*` endpoint returns 401 `UNAUTHENTICATED` without a token and 403 `FORBIDDEN` to a caller whose UID is not in the list; the moderation queue filters by status, lists only `READY` videos oldest first and carries `ownerCanUpload`; approving a rejected video returns 409 `MODERATION_FINAL` and moderating a video that is not `READY` returns 409 `VIDEO_NOT_READY`; rejecting deletes the converted files (through the S3 test double) and does not return the slot; `canUpload = false` makes `POST /videos` return 403 `UPLOAD_NOT_ALLOWED`; and `uploadsEnabled = false` makes it return 503 `UPLOADS_DISABLED` for everyone except the admin.
 
 **T3.6 Status consumer and cleanup job** (arch §5.2 steps 5 and 6, `docs/worker-contract.md` §6, `docs/limits-and-abuse.md` §4).
-*Done when:* tests against ElasticMQ confirm idempotency and the conditional behavior.
+**First step:** check in the official documentation whether Spring Cloud AWS 4.3.x has a final release and is compatible with Spring Boot 4.2.x and Java 17. If so, use it. If not, use the AWS SDK for Java v2 directly (`SqsClient` with long polling). Do not use pre-release versions.
+*Done when:* the result of the check is reported, and tests against ElasticMQ confirm idempotency and the conditional behavior.
 
 **T3.7 Container image** (arch §3 health check).
 *Done when:* the image builds, runs locally and its health check passes.
