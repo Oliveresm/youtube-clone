@@ -56,6 +56,16 @@ class ApplicationTests {
         assertThat(response.body()).contains("\"status\":\"UP\"");
     }
 
+    /** For the health check of the container (docs/architecture.md section 3). */
+    @Test
+    void livenessIsTheOnlyPublicHealthGroup() throws Exception {
+        HttpResponse<String> liveness = send(request("/api/actuator/health/liveness"));
+
+        assertThat(liveness.statusCode()).isEqualTo(200);
+        assertThat(liveness.body()).contains("\"status\":\"UP\"");
+        assertThat(send(request("/api/actuator/health/readiness")).statusCode()).isEqualTo(401);
+    }
+
     @Test
     void otherActuatorEndpointsAreNotExposed() throws Exception {
         // Signed in, so a 404 means "not exposed" and not "access denied"

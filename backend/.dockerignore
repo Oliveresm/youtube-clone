@@ -1,0 +1,7 @@
+# Only what the image build needs. Everything else (target, compose.yaml, .env, tests) stays out.
+*
+!.mvn
+!mvnw
+!pom.xml
+!src
+src/test

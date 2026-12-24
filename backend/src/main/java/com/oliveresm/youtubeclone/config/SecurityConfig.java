@@ -44,7 +44,7 @@ public class SecurityConfig {
                         // Internal error dispatch only: without it, a 404 or a 500 would turn into a 401
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         // Public endpoints, one by one
-                        .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness").permitAll()
                         .requestMatchers(HttpMethod.GET, "/videos", "/videos/{id}").permitAll()
                         .requestMatchers(HttpMethod.POST, "/videos/{id}/views").permitAll()
                         .requestMatchers("/admin/**").hasAuthority(ROLE_ADMIN)

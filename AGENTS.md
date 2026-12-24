@@ -79,6 +79,7 @@ These commands work once each folder exists. Run them from inside the folder.
 * `./mvnw test`: unit and Testcontainers tests.
 * `./mvnw verify`: full build with all tests.
 * `./mvnw spring-boot:run -Dspring-boot.run.profiles=local`: run locally on `localhost:8080`.
+* `docker build --platform linux/amd64 -t youtube-clone-backend .`: build the API image. It does not run the tests.
 
 **`frontend/`**: React, TypeScript and Vite, with npm (`frontend-spec.md` §1).
 * Tests: Vitest and Testing Library.

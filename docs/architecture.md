@@ -23,12 +23,12 @@ Everything runs in the region `us-east-1`. Two independent OpenTofu stacks:
   * Internet Gateway; no NAT Gateway.
 * **Compute (ECS Fargate Spot only):**
   * Capacity provider: `FARGATE_SPOT` only. The API service has desired count 1; the worker is a separate task (section 5.2). The provider must be associated with the cluster (`aws_ecs_cluster_capacity_providers`) and the service must reference it in its `capacity_provider_strategy`.
-  * Task size: **0.5 vCPU / 1 GB RAM** (Spring Boot needs the 1 GB).
+  * Task size: **0.5 vCPU / 1 GB RAM** (Spring Boot needs the 1 GB). CPU architecture of the API task and its image: **`X86_64`**.
   * Public IPv4 auto-assigned (~$3.60/month per IP; a rolling deploy briefly uses two).
   * **Accepted trade-off:** a Spot interruption or lack of Spot capacity causes minutes of downtime. SQS buffers events meanwhile, so no state updates are lost.
   * *Security:* ECS SG denies all ingress except from the API Gateway VPC Link SG on the app port. Outbound open (ECR, Google JWKS, SQS, SSM).
   * *Deploys:* `deployment_minimum_healthy_percent = 100`, `deployment_maximum_percent = 200`.
-  * *Health check:* ECS container health check (no ALB). The image must explicitly include `curl` (or `wget`), since slim Java images usually lack both. Command: `CMD-SHELL curl -f http://localhost:8080/api/actuator/health || exit 1`, with a `startPeriod` of ~60-90 s for JVM startup. Actuator health is exposed but not other actuator endpoints.
+  * *Health check:* ECS container health check (no ALB). The image must explicitly include `curl` (or `wget`), since slim Java images usually lack both. Command: `CMD-SHELL curl -f http://localhost:8080/api/actuator/health/liveness || exit 1`, with a `startPeriod` of 90 s for JVM startup (about 20 s measured locally with 0.5 CPU). Liveness does not check the database, so ECS does not restart a running API over and over while RDS is down. Starting the API does need the database (Flyway). Only `/actuator/health` and `/actuator/health/liveness` are public; no other actuator endpoint is exposed.
 * **Ingress (API Gateway HTTP API):**
   * Routes: `ANY /api/{proxy+}` **and** `ANY /api` (`{proxy+}` does not match the bare `/api`), both to the same integration.
   * Integration: `HTTP_PROXY`, `connection_type = VPC_LINK`, `integration_uri` = the **Cloud Map service ARN**. The VPC Link lives in the public subnets with its own security group (the one the ECS SG trusts).

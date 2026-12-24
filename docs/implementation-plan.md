@@ -103,7 +103,7 @@ A design session with the user before any backend or frontend code. Output goes 
 
 ---
 
-## Phase 3: Backend (local first): IN PROGRESS
+## Phase 3: Backend (local first): DONE
 **T3.1 Skeleton: DONE.** Spring Boot, Spring Security, Flyway, `server.servlet.context-path=/api`, actuator health only. Versions: requirements §2. Local services in `backend/compose.yaml` (PostgreSQL and ElasticMQ, `AGENTS.md` D4). Configuration through the environment variables of arch §8.
 Spring Cloud AWS is not added here (see T3.6).
 *Done when:* the app starts locally with `backend/compose.yaml` and `/api/actuator/health` is UP.
@@ -128,7 +128,7 @@ Spring Cloud AWS is not added here (see T3.6).
 **First step:** check in the official documentation whether Spring Cloud AWS 4.3.x has a final release and is compatible with Spring Boot 4.2.x and Java 17. If so, use it. If not, use the AWS SDK for Java v2 directly (`SqsClient` with long polling). Do not use pre-release versions.
 *Done when:* the result of the check is reported, and tests against ElasticMQ confirm idempotency and the conditional behavior, and that a `TRANSCODE_COMPLETE` of a deleted or rejected video deletes its converted files again, even if the message is repeated and does not change the state (`docs/worker-contract.md` §6).
 
-**T3.7 Container image** (arch §3 health check).
+**T3.7 Container image: DONE.** (arch §3 health check).
 *Done when:* the image builds, runs locally and its health check passes.
 
 ---
@@ -141,6 +141,7 @@ The cost decisions are in arch §1, §3 and §9.
 **Pending (from Phase 2):**
 * Choose the metric of the RDS CPU credit alarm (arch §3).
 * Decide whether to stop RDS in months without use (arch §9).
+  * RDS and the ECS service are stopped and started together: set the desired count to 0 before stopping RDS, and wait until RDS is available before setting it back to 1. Take into account that AWS starts a stopped RDS instance again by itself after 7 days.
 * Recommender export (`docs/data-model.md` §7): define the export mechanism, with anonymization.
 
 **T4.0 Bootstrap: `iam:PassRole` of the `infra` role.** In `infra/bootstrap/ci_roles.tf`, remove `mediaconvert.amazonaws.com` from the `iam:PassedToService` values of the `iam:PassRole` statement, and confirm that `ecs-tasks.amazonaws.com` and `lambda.amazonaws.com` stay allowed (arch §7). The user runs `tofu plan` and `tofu apply`.
