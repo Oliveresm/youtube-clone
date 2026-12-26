@@ -1,11 +1,12 @@
-# Copy to terraform.tfvars (never committed). Where to get each value: docs/setup.md
-aws_account_id = "123456789012"
+# Copy to terraform.tfvars (never committed) and replace every <...>: OpenTofu rejects
+# the ones you leave. Where to get each value: docs/setup.md
+aws_account_id = "<your-account-id>"
 
-firebase_project_id = "my-firebase-project"
+firebase_project_id = "<your-project-id>"
 
 # Separated by commas without spaces; "none" to have no admin.
-admin_firebase_uids = "none"
+admin_firebase_uids = "<admin-uids-or-none>"
 
-# Tag of an image pushed to ECR. The service starts switched off, so the image
-# is not needed for the first apply.
-api_image_tag = "abc1234"
+# Tag of an image pushed to ECR, or "none" until you have one: the service starts
+# switched off, so the first apply needs no image.
+api_image_tag = "<image-tag-or-none>"

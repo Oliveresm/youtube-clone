@@ -1,8 +1,9 @@
-# Copy to terraform.tfvars (never committed). Where to get each value: docs/setup.md
-budget_email = "you@example.com"
+# Copy to terraform.tfvars (never committed) and replace every <...>: OpenTofu rejects
+# the ones you leave. Where to get each value: docs/setup.md
+budget_email = "<your-email>"
 
 # The GitHub repository that the CI roles trust.
-github_owner    = "your-github-user"
-github_owner_id = "12345678"
-github_repo     = "youtube-clone"
-github_repo_id  = "987654321"
+github_owner    = "<your-github-user>"
+github_owner_id = "<your-github-user-id>"
+github_repo     = "<your-repository>"
+github_repo_id  = "<your-repository-id>"

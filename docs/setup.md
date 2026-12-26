@@ -27,8 +27,9 @@ The **state** is the file where OpenTofu remembers what it created. It can hold 
 | Java 17 | Backend. Maven is not needed: the repository includes `mvnw` |
 | OpenTofu 1.11 or later | Deploying |
 | AWS CLI v2 | Deploying |
+| GitHub CLI (`gh`) | Optional: reads the IDs of a private repository |
 
-Commands are written for Bash. On Windows, use Git Bash.
+Commands are written for Bash. On Windows, use Git Bash. Where PowerShell needs a different command, both are shown.
 
 Accounts, only for deploying:
 * **AWS**, with an administrator user for yourself.
@@ -37,15 +38,40 @@ Accounts, only for deploying:
 
 ## 3. Run the backend on your computer
 
-No value is required: the `local` profile has a default for each one.
+No value is required: the `local` profile has a default for each one. Ports `8080` (API), `5434` (PostgreSQL) and `9324` (queues) must be free; if one is in use, see section 7.
 
 ```bash
-cd backend
+git clone https://github.com/<owner>/<repo>.git
+cd <repo>/backend
 docker compose up -d
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
-When it has started, `http://localhost:8080/api/actuator/health` answers `UP`. This profile signs uploads with fake credentials, so real uploads do not work. To accept real sign-ins, set `FIREBASE_PROJECT_ID` (section 5) before starting it.
+When it has started, `http://localhost:8080/api/actuator/health` answers `UP`. This profile signs uploads with fake credentials, so real uploads do not work.
+
+**Real sign-ins (optional).** Set `FIREBASE_PROJECT_ID` (section 5) in the same terminal, before starting the API:
+
+```bash
+export FIREBASE_PROJECT_ID=<your-project-id>
+```
+
+```powershell
+$env:FIREBASE_PROJECT_ID = "<your-project-id>"
+```
+
+**Tests.** Docker must be running, but the services of `docker compose` are not needed: the tests start their own.
+
+```bash
+./mvnw verify
+```
+
+**Stop.** Press Ctrl+C in the terminal of the API, then stop the services from `backend/`:
+
+```bash
+docker compose down
+```
+
+The database keeps its data for the next time. To delete the data too, use `docker compose down -v`.
 
 ## 4. Deploy to AWS
 
@@ -54,13 +80,27 @@ Follow the steps in order; each one starts from the root of the repository. Sect
 `<account-id>` is your 12-digit AWS account ID. Review each plan before you accept an apply.
 
 ### Step 1: Your copy of the repository
-Fork it, or push it to a new repository of yours. Then get its numeric IDs. For a public repository:
+Fork it, or push it to a new repository of yours. Then get the four `github_*` values of step 5. For a public repository, in Bash:
 
 ```bash
-curl -s https://api.github.com/repos/<owner>/<repo>
+curl -s https://api.github.com/repos/<owner>/<repo> |
+  grep -oE '"(id|name|login)": *("[^"]*"|[0-9]+)' | head -4 |
+  sed -E '1s/.*: */github_repo_id = /; 2s/.*: */github_repo = /; 3s/.*: */github_owner = /; 4s/.*: */github_owner_id = /'
 ```
 
-In the answer, `owner.login` and `owner.id` are the owner and its ID; `name` and the first `id` are the repository and its ID. For a private repository, use `gh api repos/<owner>/<repo>` after signing in with the GitHub CLI.
+In PowerShell:
+
+```powershell
+Invoke-RestMethod https://api.github.com/repos/<owner>/<repo> |
+  Select-Object @{n='github_owner'; e={$_.owner.login}}, @{n='github_owner_id'; e={$_.owner.id}}, @{n='github_repo'; e={$_.name}}, @{n='github_repo_id'; e={$_.id}} |
+  Format-List
+```
+
+No output, or a 404 error, means that the name is wrong or the repository is private. For a private repository, sign in with `gh auth login` and use this in either terminal:
+
+```bash
+gh api repos/<owner>/<repo> --jq '{github_owner: .owner.login, github_owner_id: .owner.id, github_repo: .name, github_repo_id: .id}'
+```
 
 Your repository must use the subject format **with IDs**, because the AWS roles trust exactly that text. GitHub does this by default for repositories created, renamed or transferred after July 15, 2026. For an older one, turn on immutable subject claims in its Actions OIDC settings ([GitHub documentation](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims)).
 
@@ -133,7 +173,7 @@ cd infra/main
 cp terraform.tfvars.example terraform.tfvars
 ```
 
-Fill in `terraform.tfvars`. You have no image yet, so leave `api_image_tag` as it is: the API is created switched off. Then:
+Fill in `terraform.tfvars`. You have no image yet, so write `none` in `api_image_tag`: the API is created switched off. Then:
 
 ```bash
 tofu init -backend-config="bucket=youtube-clone-<account-id>"
@@ -164,19 +204,19 @@ Write that tag in `api_image_tag` and apply `infra/main` again. A tag cannot be 
 ## 5. Values
 
 ### Values you provide
-`terraform.tfvars` is never committed. Each stack has a `terraform.tfvars.example` to copy.
+`terraform.tfvars` is never committed. Each stack has a `terraform.tfvars.example` to copy. Replace every `<...>` in it: OpenTofu rejects the ones you leave.
 
 | Name | What it is for | Where you write it | Where you get it | Secret | Required |
 |---|---|---|---|---|---|
 | `budget_email` | Receives the cost alerts | `infra/bootstrap/terraform.tfvars` | Your email address | No, but private | Yes |
-| `github_owner` | Owner of the repository that the CI roles trust | `infra/bootstrap/terraform.tfvars` | Step 1, `owner.login`, same upper and lower case | No | Yes |
-| `github_owner_id` | Its numeric ID, so a recycled name is not trusted | `infra/bootstrap/terraform.tfvars` | Step 1, `owner.id` | No | Yes |
-| `github_repo` | Repository that the CI roles trust | `infra/bootstrap/terraform.tfvars` | Step 1, `name`, same upper and lower case | No | Yes |
-| `github_repo_id` | Its numeric ID | `infra/bootstrap/terraform.tfvars` | Step 1, `id` | No | Yes |
+| `github_owner` | Owner of the repository that the CI roles trust | `infra/bootstrap/terraform.tfvars` | Step 1, same upper and lower case | No | Yes |
+| `github_owner_id` | Its numeric ID, so a recycled name is not trusted | `infra/bootstrap/terraform.tfvars` | Step 1 | No | Yes |
+| `github_repo` | Repository that the CI roles trust | `infra/bootstrap/terraform.tfvars` | Step 1, same upper and lower case | No | Yes |
+| `github_repo_id` | Its numeric ID | `infra/bootstrap/terraform.tfvars` | Step 1 | No | Yes |
 | `aws_account_id` | The only account where `main` can be applied; also part of the bucket names | `infra/main/terraform.tfvars` | Step 3 | No, but private | Yes |
 | `firebase_project_id` | The API accepts only sign-ins from this project | `infra/main/terraform.tfvars` | Step 2 | No | Yes |
 | `admin_firebase_uids` | Who is an administrator: Firebase UIDs separated by commas, without spaces | `infra/main/terraform.tfvars` | Firebase console, Authentication, Users. A user appears after signing in once, so use `none` until the web page exists | No, but private | Yes (`none` is valid) |
-| `api_image_tag` | Which API image runs | `infra/main/terraform.tfvars` | Step 8 | No | Yes |
+| `api_image_tag` | Which API image runs | `infra/main/terraform.tfvars` | Step 8. Use `none` until you have an image | No | Yes (`none` is valid) |
 | `aws_region` | AWS region | Do not set it, in either stack. The state and the network are fixed to `us-east-1` | Default: `us-east-1` | No | No |
 | `bucket` | Where the state is stored | `-backend-config` option of `tofu init`, in both stacks | `youtube-clone-<account-id>` (step 4) | No, but private | Yes |
 | `AWS_ACCOUNT_ID` | Lets the workflows build the names of the AWS roles | GitHub repository secret | Step 3 | No; stored as a secret so logs hide it | Yes, for GitHub Actions |
@@ -215,8 +255,22 @@ These values do not exist in the code today. The task that creates each one move
 
 | Problem | Cause |
 |---|---|
+| `docker compose up` says that port `5434` or `9324` is already allocated or in use | Another program uses it. Close it, or change the port as shown below |
+| The API says that port `8080` was already in use | The same. Close the other program, or start the API on another port as shown below |
+| The API says that a variable `is missing` | You started it without the `local` profile (section 3) |
 | `Not authorized to perform sts:AssumeRoleWithWebIdentity` in GitHub Actions | The role does not trust your repository. Check the four `github_*` values, including upper and lower case, that the repository uses the subject format with IDs (step 1), and that the workflow runs from `main` |
 | `tofu init` cannot find the bucket | Step 4 is missing, the name is different, or you are signed in to another account |
 | `tofu` asks for a value on the screen | It is missing from `terraform.tfvars` |
 | `tofu` in `infra/main` refuses the account | You are signed in to an account other than `aws_account_id` |
 | The bootstrap apply says that a resource already exists | Import it (step 5) |
+
+**Change a local port.** These examples use the next port. Do not commit the change to `backend/compose.yaml`.
+
+* `8080`: add an option when you start the API. Its address is then `http://localhost:8081`.
+  ```bash
+  ./mvnw spring-boot:run -Dspring-boot.run.profiles=local -Dspring-boot.run.arguments=--server.port=8081
+  ```
+* `5434`: in `backend/compose.yaml`, change `127.0.0.1:5434:5432` to `127.0.0.1:5435:5432`. Before starting the API, run `export DB_URL=jdbc:postgresql://localhost:5435/youtube_clone`.
+* `9324`: in `backend/compose.yaml`, change `127.0.0.1:9324:9324` to `127.0.0.1:9325:9324`. Before starting the API, run `export STATUS_QUEUE_URL=http://localhost:9325/000000000000/status`.
+
+In PowerShell, set a variable with `$env:NAME = "value"` instead of `export`.

@@ -7,6 +7,11 @@ variable "aws_region" {
 variable "budget_email" {
   description = "Email address subscribed to the AWS Budget notifications."
   type        = string
+
+  validation {
+    condition     = can(regex("^[^@\\s<>,]+@[^@\\s<>,]+\\.[^@\\s<>,.]+$", var.budget_email))
+    error_message = "It must be one valid email address, such as name@example.com."
+  }
 }
 
 # The GitHub repository that the CI roles trust (arch section 7). No defaults: a
