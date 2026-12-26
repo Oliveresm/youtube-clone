@@ -144,7 +144,7 @@ The cost decisions are in arch §1, §3 and §9.
   * RDS and the ECS service are stopped and started together: set the desired count to 0 before stopping RDS, and wait until RDS is available before setting it back to 1. Take into account that AWS starts a stopped RDS instance again by itself after 7 days.
 * Recommender export (`docs/data-model.md` §7): define the export mechanism, with anonymization.
 
-**T4.0 Bootstrap: `iam:PassRole` of the `infra` role.** In `infra/bootstrap/ci_roles.tf`, remove `mediaconvert.amazonaws.com` from the `iam:PassedToService` values of the `iam:PassRole` statement, and confirm that `ecs-tasks.amazonaws.com` and `lambda.amazonaws.com` stay allowed (arch §7). The user runs `tofu plan` and `tofu apply`.
+**T4.0 Bootstrap: `iam:PassRole` of the `infra` role: DONE.** In `infra/bootstrap/ci_roles.tf`, remove `mediaconvert.amazonaws.com` from the `iam:PassedToService` values of the `iam:PassRole` statement, and confirm that `ecs-tasks.amazonaws.com` and `lambda.amazonaws.com` stay allowed (arch §7). The user runs `tofu plan` and `tofu apply`.
 *Done when:* the plan shows only an in-place update of the `infra` role's inline IAM policy, and after the apply that policy allows `iam:PassRole` only to `ecs-tasks.amazonaws.com` and `lambda.amazonaws.com`.
 
 **T4.1 Network and `main` backend** (arch §3; backend per arch §7). Configure the S3 backend of `infra/main` in the state bucket with the key `main/terraform.tfstate` and `use_lockfile`, with the bucket passed through `-backend-config` as in `infra/bootstrap`.

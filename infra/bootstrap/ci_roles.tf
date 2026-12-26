@@ -243,7 +243,6 @@ data "aws_iam_policy_document" "infra_iam" {
       values = [
         "ecs-tasks.amazonaws.com",
         "lambda.amazonaws.com",
-        "mediaconvert.amazonaws.com",
       ]
     }
   }
