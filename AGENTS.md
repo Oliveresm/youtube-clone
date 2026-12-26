@@ -53,6 +53,7 @@ Where each kind of value goes:
 ## Working with several agents
 * One task per agent. Work on a branch named `<agent>/<task-id>` (e.g. `claude/T1.1`, `gemini/T3.2`). Never commit directly to `main`.
 * Do not edit files outside the scope of your task. If you need a change elsewhere, tell the user.
+* Every new or updated task in `docs/implementation-plan.md` follows the format of that file: its own heading with a mark (✅ done, 🔄 in progress, ⬜ to do), at most one sentence of context, and one idea per checkbox, "Done when" included. When you finish a task, check its boxes (only what is verified), change its mark, and update the progress table and the "Next task" line.
 * Commit often with clear messages (English, imperative mood). Pull and rebase before starting a new task.
 
 ## Repository layout
