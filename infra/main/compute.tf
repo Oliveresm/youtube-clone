@@ -195,6 +195,12 @@ resource "aws_ecs_service" "api" {
     assign_public_ip = true
   }
 
+  # Lets API Gateway find the task. Changing it restarts a running API.
+  service_registries {
+    registry_arn = aws_service_discovery_service.api.arn
+    port         = local.api_port
+  }
+
   lifecycle {
     ignore_changes = [desired_count]
   }

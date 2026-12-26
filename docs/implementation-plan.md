@@ -154,10 +154,10 @@ The cost decisions are in arch §1, §3 and §9.
 **T4.1 Network and `main` backend: DONE.** (arch §3; backend per arch §7). Configure the S3 backend of `infra/main` in the state bucket with the key `main/terraform.tfstate` and `use_lockfile`, with the bucket passed through `-backend-config` as in `infra/bootstrap`. It includes the security groups of the VPC Link, the API and the database; the worker one belongs to T5.2.
 *Done when:* `tofu init` in `infra/main` initializes against the bucket, and `tofu plan` shows the network of arch §3.
 **T4.2 Data: DONE.** (arch §3 database; generated password to SSM SecureString, arch §7).
-**T4.3 Compute: APPLIED, not done yet.** (arch §3 and §8: ECR, cluster, Spot service, execution role and task role, health check, log retention). The service exists with desired count 0.
-*Done when* (checked after T4.5)*:* the API starts on ECS and its health check passes.
-**T4.4 Ingress** (arch §3: Cloud Map, VPC Link, HTTP API routes). After T4.5.
-**T4.5 Storage and `status` queue: WRITTEN, not applied yet.** (arch §4: `raw-videos` and `processed-videos`, raw CORS and lifecycle; T4.6 creates `frontend-hosting`; arch §5.1 and §5.2 step 4: the `status` queue and its DLQ, without the alarm). The raw CORS starts with the local development origin only; T4.6 adds the CloudFront domain. It adds no variables.
+**T4.3 Compute: DONE.** (arch §3 and §8: ECR, cluster, Spot service, execution role and task role, health check, log retention). OpenTofu creates the service with desired count 0. Verified on ECS with the image `2c75179`: the task reached `HEALTHY`, Flyway applied V1 on RDS, and the API started in 38 s.
+*Done when:* the API starts on ECS and its health check passes.
+**T4.4 Ingress: DONE.** (arch §3: Cloud Map, VPC Link, HTTP API routes and throttling). After T4.5. It adds no variables. Verified through the public URL: health and the public video list answer 200, and `/api/me` without a session answers 401.
+**T4.5 Storage and `status` queue: APPLIED, not done yet.** (arch §4: `raw-videos` and `processed-videos`, raw CORS and lifecycle; T4.6 creates `frontend-hosting`; arch §5.1 and §5.2 step 4: the `status` queue and its DLQ, without the alarm). The raw CORS starts with the local development origin only; T4.6 adds the CloudFront domain. It adds no variables.
 **Pending after T4.4:** the test of the signed POST below. It needs the API to be reachable.
 *Done when* (checked after T4.4)*:* against the real raw bucket, a POST signed by the backend succeeds, and S3 rejects a POST that omits or changes any `x-amz-meta-*` field (`docs/limits-and-abuse.md` §5).
 **T4.6 CDN** (arch §4: the `frontend-hosting` bucket, OAC, bucket policies, behaviors, Function, and the CloudFront domain in the raw CORS). If it creates or changes variables, register them in `docs/setup.md`.

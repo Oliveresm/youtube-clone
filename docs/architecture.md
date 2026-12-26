@@ -37,7 +37,8 @@ Everything runs in the region `us-east-1`. Two independent OpenTofu stacks:
   * Integration: `HTTP_PROXY`, `connection_type = VPC_LINK`, `integration_uri` = the **Cloud Map service ARN**. The VPC Link lives in the public subnets with its own security group (the one the ECS SG trusts).
   * The `/api` prefix reaches the container unchanged, so Spring Boot runs with `server.servlet.context-path=/api`.
   * Cloud Map: private DNS namespace plus a service with an **SRV record** (routing policy `MULTIVALUE`, short TTL). The ECS service registers with `service_registries` including the container port. The private namespace creates a Route 53 private hosted zone (~$0.50/month).
-  * Throttling is per route/stage only. Per-user limits live in the application.
+  * Throttling is per route/stage only: **10 requests per second with a burst of 20**, set as the default of the stage and shared by all visitors. Requests over the limit get a 429 and do not reach the API. AWS applies it as an approximate target, so it reduces abuse but is not a spending cap. Per-user limits live in the application.
+  * **Accepted risk:** the default endpoint is public, because CloudFront uses it as its origin (section 4), so anyone can call it without CloudFront. Authentication, application limits and throttling still apply there. A protection added only to CloudFront, such as a WAF, could be bypassed this way.
 * **Database (RDS PostgreSQL `db.t4g.micro`, Single-AZ):**
   * Engine: the PostgreSQL major version of requirements §2.
   * Placed in the public subnets but with `publicly_accessible = false`.
@@ -152,6 +153,7 @@ Video states, their allowed transitions and how they are enforced in SQL: `docs/
 | Fargate Spot API task (0.5 vCPU / 1 GB) | 5-8 |
 | Public IPv4 | ~3.6 |
 | Cloud Map private DNS namespace (Route 53 hosted zone) | ~0.5 |
+| API Gateway HTTP API | usage-based: 1.00 per million requests, no fixed cost |
 | S3, CloudFront, logs, SQS, Lambda, ECR | ~2 |
 | Worker (Fargate Spot, FFmpeg) | usage-based (the main variable), bounded by the 600 min/month brake of `docs/limits-and-abuse.md` §1; spike 6 measures the real cost |
 | **Total (excluding the worker)** | **~25** |

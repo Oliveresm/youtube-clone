@@ -12,3 +12,8 @@ output "api_service_name" {
   description = "ECS service of the API, to switch it on and off."
   value       = aws_ecs_service.api.name
 }
+
+output "api_base_url" {
+  description = "Public URL of API Gateway, without a final slash. Every API path starts with /api."
+  value       = trimsuffix(aws_apigatewayv2_stage.default.invoke_url, "/")
+}

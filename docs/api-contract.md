@@ -36,6 +36,8 @@ Validation errors use 400 `VALIDATION_FAILED` and add `"fieldErrors": { "title":
 | 429 | `UPLOAD_SLOTS_EXHAUSTED`, `DEMO_LIMIT_REACHED`, `COMMENT_RATE_LIMITED` |
 | 503 | `UPLOADS_DISABLED` |
 
+API Gateway can also answer by itself, without this format and without a `code`: 429 when the whole site exceeds the request limit (`architecture.md` §3), and 5xx while the API is off or starting. The frontend treats them as an unknown error.
+
 CloudFront must pass these responses through unchanged: no custom error pages that would replace a 403 or 404 from `/api/*`.
 
 ## 2. Endpoints

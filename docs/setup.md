@@ -15,7 +15,7 @@ A video sharing site: a web page, an API (`backend/`), a PostgreSQL database and
 
 The **state** is the file where OpenTofu remembers what it created. It can hold sensitive values, so it lives in a private bucket and never in git.
 
-**What works today:** the backend on your computer, the `bootstrap` stack, and the network, database, video buckets, status queue and API service of `main`. **What does not work yet:** the API can start on AWS but has no public address, and there is no video conversion or web page. Section 6 lists what each of those will ask you for.
+**What works today:** the backend on your computer, the `bootstrap` stack, and the network, database, video buckets, status queue and API of `main`, with a public address. **What does not work yet:** there is no video conversion or web page. Section 6 lists what each of those will ask you for.
 
 **Cost:** about $25 a month for the finished system (`docs/architecture.md` §9). Creating `infra/main` already starts the database, its largest fixed cost.
 
@@ -224,6 +224,26 @@ Read the logs (in Git Bash, run `export MSYS_NO_PATHCONV=1` first):
 aws logs tail /ecs/youtube-clone-api --region us-east-1 --since 15m --follow
 ```
 
+Test it from the root of the repository, one or two minutes after switching it on. In Bash:
+
+```bash
+API=$(tofu -chdir=infra/main output -raw api_base_url)
+curl -i "$API/api/actuator/health"
+curl -i "$API/api/videos"
+curl -i "$API/api/me"
+```
+
+In PowerShell:
+
+```powershell
+$api = tofu -chdir=infra/main output -raw api_base_url
+curl.exe -i "$api/api/actuator/health"
+curl.exe -i "$api/api/videos"
+curl.exe -i "$api/api/me"
+```
+
+The first answers 200 with `UP`, the second 200 with a list of videos, empty at first, and the third 401 with `UNAUTHENTICATED`, because it needs a signed-in user.
+
 Switch off, the API first:
 
 ```bash
@@ -234,7 +254,7 @@ aws rds stop-db-instance --region us-east-1 --db-instance-identifier youtube-clo
 
 A stopped database still pays for its storage, and AWS starts it again after 7 days.
 
-**The deployment ends here for now.** The API runs, but it has no public address until task T4.4.
+**The deployment ends here for now.** The API is public, but there is no web page yet.
 
 ### Remove everything
 `tofu destroy` in `infra/main` deletes the application **and all its data**, including the database and every video, and stops its costs. Nothing can be recovered, so first copy whatever you want to keep. The `bootstrap` stack is meant to stay.
@@ -301,6 +321,9 @@ These values do not exist in the code today. The task that creates each one move
 | `tofu` asks for a value on the screen | It is missing from `terraform.tfvars` |
 | `tofu` in `infra/main` refuses the account | You are signed in to an account other than `aws_account_id` |
 | The bootstrap apply says that a resource already exists | Import it (step 5) |
+| The public address of the API answers 503 right after the apply that creates it | Normal during the first minutes, even with the API running. Wait and try again |
+| The public address of the API answers with a 5xx error that has no `code` | The API is off or still starting (step 9). After 60 days without requests, AWS also pauses the connection between API Gateway and the API: the first requests fail for a few minutes while it comes back |
+| The public address answers 429 `Too Many Requests` | The request limit shared by all visitors was reached (`docs/architecture.md` §3). Wait a few seconds |
 
 **Change a local port.** These examples use the next port. Do not commit the change to `backend/compose.yaml`.
 
