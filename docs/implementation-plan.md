@@ -139,7 +139,7 @@ Build modules incrementally; the user applies and verifies each one. Details are
 The cost decisions are in arch §1, §3 and §9.
 
 **Pending (from Phase 2):**
-* Choose the metric of the RDS CPU credit alarm (arch §3).
+* Choose the metric of the RDS CPU alarm (arch §3): decided in T4.7.
 * Decide whether to stop RDS in months without use (arch §9).
   * RDS and the ECS service are stopped and started together: set the desired count to 0 before stopping RDS, and wait until RDS is available before setting it back to 1. Take into account that AWS starts a stopped RDS instance again by itself after 7 days.
 * Recommender export (`docs/data-model.md` §7): define the export mechanism, with anonymization.
@@ -149,13 +149,13 @@ The cost decisions are in arch §1, §3 and §9.
 
 **T4.1 Network and `main` backend: DONE.** (arch §3; backend per arch §7). Configure the S3 backend of `infra/main` in the state bucket with the key `main/terraform.tfstate` and `use_lockfile`, with the bucket passed through `-backend-config` as in `infra/bootstrap`. It includes the security groups of the VPC Link, the API and the database; the worker one belongs to T5.2.
 *Done when:* `tofu init` in `infra/main` initializes against the bucket, and `tofu plan` shows the network of arch §3.
-**T4.2 Data** (arch §3 database; generated password to SSM SecureString, arch §7).
+**T4.2 Data: DONE.** (arch §3 database; generated password to SSM SecureString, arch §7).
 **T4.3 Compute** (arch §3 and §8: ECR, cluster, Spot service, execution role and task role, health check, log retention).
 **T4.4 Ingress** (arch §3: Cloud Map, VPC Link, HTTP API routes).
 **T4.5 Storage** (arch §4: three buckets, raw CORS and lifecycle).
 *Done when:* against the real raw bucket, a POST signed by the backend succeeds, and S3 rejects a POST that omits or changes any `x-amz-meta-*` field (`docs/limits-and-abuse.md` §5).
 **T4.6 CDN** (arch §4: OAC, bucket policies, behaviors, Function).
-**T4.7 Alerts** (arch §5.3: `alerts` SNS topic with `alert_email` variable).
+**T4.7 Alerts** (arch §5.3: `alerts` SNS topic with `alert_email` variable, and the RDS CPU alarm of arch §3, which notifies it). **First step:** choose the alarm metric with the user: CPU usage or surplus credits.
 *Done when (phase):* `tofu apply` works from the CI `infra` role with approval, and the deployed backend answers through CloudFront at `/api/...`.
 
 ---

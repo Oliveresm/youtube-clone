@@ -1,10 +1,16 @@
 terraform {
-  required_version = ">= 1.10"
+  # 1.11 introduced ephemeral values, which keep the RDS password out of the state.
+  required_version = ">= 1.11"
 
   required_providers {
     aws = {
       source  = "hashicorp/aws"
       version = "~> 5.0"
+    }
+    # Generates the RDS password. 3.7 introduced its ephemeral version.
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.7"
     }
   }
 }

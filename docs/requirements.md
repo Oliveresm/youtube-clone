@@ -13,7 +13,7 @@ The application is a video streaming platform using adaptive bitrate streaming (
 * **Video pipeline:** Python 3.13 with `boto3`: a dispatcher Lambda and an FFmpeg worker container on Fargate Spot (`docs/worker-contract.md`).
 * **Database:** PostgreSQL 17 on Amazon RDS, and the same major version in Docker Compose and Testcontainers (`docs/data-model.md`).
 * **Authentication:** Firebase Authentication (JWT).
-* **Cloud / IaC / CI:** AWS; OpenTofu 1.10+ split into `bootstrap` and `main` stacks; GitHub Actions with AWS OIDC (arch §2, §7).
+* **Cloud / IaC / CI:** AWS; OpenTofu (`bootstrap` 1.10+, `main` 1.11+) split into `bootstrap` and `main` stacks; GitHub Actions with AWS OIDC (arch §2, §7).
 
 ## 3. Core Functional Requirements
 

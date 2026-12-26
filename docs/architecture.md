@@ -42,7 +42,10 @@ Everything runs in the region `us-east-1`. Two independent OpenTofu stacks:
   * T4g instances run in Unlimited CPU credit mode, so sustained CPU use is billed as surplus credits. A CloudWatch alarm on RDS CPU usage or surplus credits notifies the `alerts` topic (section 5.3); the exact metric is chosen in Phase 4.
   * DB subnet group across 2 AZs.
   * RDS SG allows ingress only from the ECS SG on 5432.
-  * `skip_final_snapshot = true`, `deletion_protection = false`.
+  * Storage: 20 GB gp3, encrypted with the AWS managed key (`aws/rds`).
+  * No hidden costs: storage autoscaling, Enhanced Monitoring, Performance Insights and log exports are off, and RDS Extended Support is disabled (the API enables it by default).
+  * Automated backups are kept for 1 day. The AWS Free plan rejects longer retentions when the instance is created, and AWS does not document the exact limit.
+  * `skip_final_snapshot = true`, `deletion_protection = false`, `delete_automated_backups = true`, so `tofu destroy` needs no manual steps and leaves nothing billed. **Accepted risk:** destroying or replacing the instance deletes all its data and backups. Before applying, check that the plan does not replace it; if the data matters, take a manual snapshot first (it survives the destroy and is billed until deleted).
 
 ## 4. Storage, CDN, and Frontend Delivery
 * **S3 Buckets (all private, Block Public Access on, `force_destroy = true`):**
@@ -103,8 +106,8 @@ One SNS topic `alerts` in the `main` stack with an email subscription (variable 
 Video states, their allowed transitions and how they are enforced in SQL: `docs/data-model.md` §4. The cleanup job that marks unfinished videos `FAILED`: `docs/limits-and-abuse.md` §4.
 
 ## 7. Infrastructure as Code & CI/CD
-* **Remote state:** one S3 bucket created by the `bootstrap` stack, OpenTofu 1.10+ native locking (`use_lockfile = true`), SSE-S3. State keys: `bootstrap/terraform.tfstate` and `main/terraform.tfstate`. The `bootstrap` stack starts with local state (never committed) and is migrated to the bucket once the bucket exists. The state holds plaintext generated secrets (RDS password), so the bucket is tightly restricted.
-* **Generated secrets:** RDS password is written to the state and to SSM Parameter Store (SecureString, default key) only. Outputs carrying secrets must be `sensitive = true`; never log or duplicate them.
+* **Remote state:** one S3 bucket created by the `bootstrap` stack, OpenTofu 1.10+ native locking (`use_lockfile = true`), SSE-S3. State keys: `bootstrap/terraform.tfstate` and `main/terraform.tfstate`. The `bootstrap` stack starts with local state (never committed) and is migrated to the bucket once the bucket exists. The bucket is tightly restricted because a state file can hold sensitive values, although the RDS password is kept out of it (next point).
+* **Generated secrets:** the RDS password is stored only in the SSM parameter `/youtube-clone/db-password` (SecureString, default key). It is generated with an ephemeral resource (`hashicorp/random` provider) and passed through write-only arguments, so it is never written to the state or the plan; this needs OpenTofu 1.11+ in `main`. RDS reads it back from SSM, so running `tofu plan` on `main` needs permission to read and decrypt that parameter. To rotate it, increase `database_password_version`, apply and restart the API task. Outputs carrying secrets must be `sensitive = true`; never log or duplicate them.
 * **GitHub Actions via OIDC (no static keys), two roles.** Repository: `Oliveresm/youtube-clone`. Both roles require `aud = sts.amazonaws.com`. GitHub emits the `sub` claim with the immutable numeric owner and repository IDs (`Oliveresm@168473084/youtube-clone@1442530437`), so the trust policies must match that exact string. The IDs also stop a renamed or deleted-and-recreated owner or repository from inheriting the trust. If GitHub stops emitting IDs in `sub`, role assumption fails until the policies are updated.
   * **`app-deploy` role:** `sub = repo:Oliveresm@168473084/youtube-clone@1442530437:ref:refs/heads/main`. Permissions (granted in Phase 7, T7.1): ECR push, `ecs:RegisterTaskDefinition`, `ecs:UpdateService`, `iam:PassRole` only for the task and execution roles, S3 sync and CloudFront invalidation on the frontend bucket.
   * **`infra` role:** `sub = repo:Oliveresm@168473084/youtube-clone@1442530437:environment:infra`. The GitHub Environment `infra` requires **manual approval**. Since `tofu apply` creates IAM resources, this role is effectively admin: the approval gate, a permissions boundary and the exact `sub` are the mitigations.
@@ -122,7 +125,7 @@ Video states, their allowed transitions and how they are enforced in SQL: `docs/
 
   | Variable | Value | Source in ECS |
   |---|---|---|
-  | `DB_URL` | JDBC URL of the database | Environment |
+  | `DB_URL` | JDBC URL of the database. In ECS: `jdbc:postgresql://<endpoint>:5432/youtube_clone?sslmode=require` (below) | Environment |
   | `DB_USERNAME` | Database user | Environment |
   | `DB_PASSWORD` | Database password | SSM SecureString (section 7), `secrets` field |
   | `AWS_REGION` | `us-east-1` | Environment |
@@ -131,6 +134,7 @@ Video states, their allowed transitions and how they are enforced in SQL: `docs/
   | `STATUS_QUEUE_URL` | URL of the `status` queue | Environment |
   | `FIREBASE_PROJECT_ID` | Firebase project ID (issuer and audience, below) | Environment |
   | `ADMIN_FIREBASE_UIDS` | Admin Firebase UIDs, separated by commas | SSM parameter, `secrets` field |
+* **Database TLS:** RDS for PostgreSQL 15 and later rejects unencrypted connections by default (`rds.force_ssl = 1`). `sslmode=require` makes the driver refuse them too, instead of its default `prefer`. It encrypts but does not verify the server certificate; `verify-full` would need the RDS CA bundle in the API image. Accepted because the database is private and only the API can reach it. Locally `DB_URL` has no `sslmode`: the PostgreSQL container has no TLS.
 * ECS uses **two roles**:
   * **Execution role** (used by ECS to start the task): ECR pull, CloudWatch Logs, and `ssm:GetParameters` on the app parameters, because secrets declared in the task definition's `secrets` field are resolved at task start by this role, not by the task role.
   * **Task role** (used by the application, least privilege): `s3:PutObject` on `raw-videos/raw/*` (needed for the presigned POST to be valid); `s3:DeleteObject` on `processed-videos/videos/*` and `s3:ListBucket` on `processed-videos` (to find and delete the files of a deleted or rejected video); and `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:GetQueueAttributes` on the `status` queue. It needs no read access to `raw-videos`: the cleanup job does not look in S3.
@@ -149,5 +153,7 @@ Video states, their allowed transitions and how they are enforced in SQL: `docs/
 | **Total (excluding the worker)** | **~25** |
 
 RDS free tier eligibility depends on account age and the current AWS free tier terms; verify for your account.
+
+RDS CPU credits are not in the table: sustained CPU use above the baseline costs $0.075 per vCPU-hour, with no cap (section 3).
 
 RDS is the largest fixed cost. Stopping it in months without use is an option (AWS starts a stopped instance again after 7 days); whether to do it is decided in Phase 4.
