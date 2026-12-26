@@ -115,7 +115,7 @@ The backend signs the permission, but S3 events start the conversion without ask
 2. **Late uploads are ignored.** A very slow upload could finish after its slot was released. The permission carries a signed upload deadline; objects that arrive after it are not converted.
 3. **Duration limit per video.** The permission carries a signed maximum duration (15 min, or 60 for the admin), so the worker needs no database access.
 
-Points 2 and 3 use fixed `x-amz-meta-*` fields in the POST policy, which the browser cannot change. This has not been validated in a spike: T3.4 tests that the signed policy contains these fields with their exact values, and the check of T4.5, done after T4.4 makes the API reachable, tests that the real S3 rejects a POST that omits or changes them.
+Points 2 and 3 use fixed `x-amz-meta-*` fields in the POST policy, which the browser cannot change. The backend tests check that the signed policy contains these fields with their exact values, and `spikes/upload-check` confirmed that the real S3 rejects a POST that omits or changes them.
 
 ## 6. Moderation
 

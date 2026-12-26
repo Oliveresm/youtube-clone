@@ -28,6 +28,7 @@ The **state** is the file where OpenTofu remembers what it created. It can hold 
 | OpenTofu 1.11 or later | Deploying |
 | AWS CLI v2 | Deploying |
 | GitHub CLI (`gh`) | Optional: reads the IDs of a private repository |
+| Node.js 20.12 or later | Optional: the upload check of section 5 |
 
 Commands are written for Bash. On Windows, use Git Bash. Where PowerShell needs a different command, both are shown.
 
@@ -295,6 +296,31 @@ On AWS, OpenTofu fills in all of them: **do not write them anywhere**. On your c
 | `STATUS_QUEUE_URL` | Queue with the results of the conversions | Calculated from `aws_account_id` | The queue of `compose.yaml` | No | No |
 | `FIREBASE_PROJECT_ID` | Project whose sign-ins are accepted | `firebase_project_id` | A placeholder that rejects every real sign-in | No | Only to test real sign-ins |
 | `ADMIN_FIREBASE_UIDS` | Administrators | `admin_firebase_uids`, through SSM | Empty: nobody | No, but private | No |
+
+### Upload check (optional)
+`spikes/upload-check` is a local page that tests real uploads against the deployed API and the raw bucket: S3 must reject an upload permission that was changed and accept the original one. It needs all the steps of section 4, with the API switched on.
+
+Copy `spikes/upload-check/.env.example` to `spikes/upload-check/.env`, which is never committed, and fill it in. Both values come from the Firebase project of `firebase_project_id`: Project settings, General, Your apps. Register a web app if there is none.
+
+| Name | What it is for | Where you write it | Where you get it | Secret | Required |
+|---|---|---|---|---|---|
+| `FIREBASE_API_KEY` | Identifies the Firebase project | `spikes/upload-check/.env` | `apiKey` of the web app | No | Only for this check |
+| `FIREBASE_AUTH_DOMAIN` | Address of the sign-in window | `spikes/upload-check/.env` | `authDomain` of the web app | No | Only for this check |
+
+In the Firebase console, `localhost` must be in Authentication, Settings, Authorized domains. Then, from the root of the repository, in Bash:
+
+```bash
+node spikes/upload-check/server.mjs "$(tofu -chdir=infra/main output -raw api_base_url)"
+```
+
+In PowerShell:
+
+```powershell
+$api = tofu -chdir=infra/main output -raw api_base_url
+node spikes/upload-check/server.mjs $api
+```
+
+Open `http://localhost:5173`. Port `5173` must be free, because it is the only local address that the bucket accepts. Unless you are an administrator, each permission uses one of your 3 upload slots.
 
 ## 6. Not available yet
 

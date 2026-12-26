@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Prueba del POST firmado (T4.5)</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 1000px; padding: 0 1rem; }
+  section { margin-bottom: 1.5rem; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: left; vertical-align: top; font-size: 14px; }
+  td { overflow-wrap: anywhere; }
+  pre { background: #f3f3f3; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  button { padding: 8px 16px; font-size: 15px; }
+  .good { color: #0a7a2f; font-weight: 600; }
+  .bad { color: #b00020; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Prueba del POST firmado (T4.5)</h1>
+
+<section>
+  <h2>1. Sesión</h2>
+  <button id="sign-in" disabled>Entrar con Google</button>
+  <p>UID: <code id="uid">-</code></p>
+  <p>Respuesta de <code>GET /me</code>:</p>
+  <pre id="me">-</pre>
+</section>
+
+<section>
+  <h2>2. Archivo y permiso</h2>
+  <p>Elige un MP4 corto. Pedir el permiso usa uno de tus cupos, y solo se pide una vez.</p>
+  <input id="file" type="file" accept="video/mp4" disabled>
+  <button id="ask" disabled>Pedir el permiso</button>
+  <pre id="permission">-</pre>
+</section>
+
+<section>
+  <h2>3. Pruebas contra S3</h2>
+  <button id="run" disabled>Ejecutar las pruebas</button>
+  <p id="summary" role="status"></p>
+  <table>
+    <thead><tr><th>#</th><th>Caso</th><th>Esperado</th><th>Obtenido</th><th>Resultado</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</section>
+
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
+import {
+  browserPopupRedirectResolver, GoogleAuthProvider, initializeAuth, inMemoryPersistence, signInWithPopup,
+} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
+import { buildCases, DEADLINE, MAX_DURATION, runCase } from './checks.mjs';
+
+const OUTCOMES = {
+  ok: 'Correcto',
+  unexpected: 'FALLO: la respuesta no es la esperada',
+  accepted: 'FALLO: S3 lo aceptó',
+  network: 'Sin respuesta: fallo de red',
+  cors: 'Sin respuesta legible: CORS probable',
+};
+
+const $ = (id) => document.getElementById(id);
+let user = null;
+let me = null;
+let video = null; // { file, durationSeconds }
+let upload = null; // Signed permission: kept only in memory and never shown
+let finished = false;
+
+const config = await (await fetch('/firebase-config.json')).json();
+// In memory, because by default Firebase saves the tokens in the browser
+const auth = initializeAuth(initializeApp(config), {
+  persistence: inMemoryPersistence,
+  popupRedirectResolver: browserPopupRedirectResolver,
+});
+$('sign-in').disabled = false;
+
+async function callApi(path, options = {}) {
+  const headers = { Authorization: `Bearer ${await user.getIdToken()}` };
+  if (options.body) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const response = await fetch(`/api${path}`, { ...options, headers });
+  const text = await response.text();
+  let body = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // API Gateway can answer without JSON
+  }
+  return { status: response.status, body };
+}
+
+function describeError({ status, body }) {
+  return [`HTTP ${status}`, body?.code, body?.detail ?? body?.message].filter(Boolean).join(' · ');
+}
+
+$('sign-in').addEventListener('click', async () => {
+  $('sign-in').disabled = true;
+  try {
+    ({ user } = await signInWithPopup(auth, new GoogleAuthProvider()));
+    $('uid').textContent = user.uid;
+    const answer = await callApi('/me');
+    if (answer.status !== 200) {
+      throw new Error(describeError(answer));
+    }
+    me = answer.body;
+    $('me').textContent = JSON.stringify(me, null, 2);
+    $('file').disabled = false;
+  } catch (error) {
+    $('me').textContent = `Error: ${error.code ?? error.message}`;
+    $('sign-in').disabled = false;
+  }
+});
+
+function readDuration(file) {
+  return new Promise((resolve, reject) => {
+    const element = document.createElement('video');
+    const url = URL.createObjectURL(file);
+    element.preload = 'metadata';
+    element.onloadedmetadata = () => {
+      URL.revokeObjectURL(url);
+      if (Number.isFinite(element.duration) && element.duration > 0) {
+        resolve(Math.ceil(element.duration));
+      } else {
+        reject(new Error('No se pudo leer la duración.'));
+      }
+    };
+    element.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('El navegador no puede leer este archivo.'));
+    };
+    element.src = url;
+  });
+}
+
+$('file').addEventListener('change', async () => {
+  const file = $('file').files[0];
+  video = null;
+  $('ask').disabled = true;
+  $('permission').textContent = '-';
+  if (!file) {
+    return;
+  }
+  try {
+    if (file.type !== 'video/mp4') {
+      throw new Error('El archivo debe ser MP4.');
+    }
+    const durationSeconds = await readDuration(file);
+    if (file !== $('file').files[0]) {
+      return; // Another file was chosen meanwhile
+    }
+    if (!me.uploads.allowed) {
+      throw new Error('GET /me dice que no puedes subir videos.');
+    }
+    if (file.size > me.uploads.maxFileBytes || durationSeconds > me.uploads.maxDurationSeconds) {
+      throw new Error('El archivo supera los límites de GET /me.');
+    }
+    video = { file, durationSeconds };
+    $('permission').textContent = `Listo: ${file.size} bytes, ${durationSeconds} s. Aún no se ha pedido el permiso.`;
+    $('ask').disabled = false;
+  } catch (error) {
+    $('permission').textContent = `Error: ${error.message}`;
+  }
+});
+
+$('ask').addEventListener('click', async () => {
+  $('ask').disabled = true;
+  $('file').disabled = true;
+  let answer;
+  try {
+    answer = await callApi('/videos', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'Prueba del POST firmado',
+        description: '',
+        durationSeconds: video.durationSeconds,
+        sizeBytes: video.file.size,
+      }),
+    });
+  } catch {
+    answer = { status: 0, body: { detail: 'No hubo respuesta del servidor local o de Firebase.' } };
+  }
+  if (answer.status !== 201) {
+    // A 4xx reserves nothing. After any other failure the slot may be used, so it is not offered again
+    const uncertain = answer.status < 400 || answer.status >= 500;
+    $('ask').disabled = uncertain;
+    $('file').disabled = uncertain;
+    $('permission').textContent =
+      `Error: ${describeError(answer)}` +
+      (uncertain ? '\nNo se sabe si se usó un cupo. Recarga y mira slotsUsed en GET /me antes de repetir.' : '');
+    return;
+  }
+  upload = answer.body.upload;
+  $('permission').textContent = [
+    `id: ${answer.body.video.id}`,
+    `key: ${upload.fields.key}`,
+    `Tamaño del archivo: ${video.file.size} bytes`,
+    `${DEADLINE}: ${upload.fields[DEADLINE]}`,
+    `${MAX_DURATION}: ${upload.fields[MAX_DURATION]}`,
+    `Caduca: ${new Date(upload.expiresAt).toLocaleTimeString()}`,
+    'No recargues la página: perderías el permiso.',
+  ].join('\n');
+  $('run').disabled = false;
+});
+
+function addRow(number, testCase) {
+  const row = $('rows').insertRow();
+  for (const text of [number, testCase.title, testCase.expected, 'Enviando…', '']) {
+    row.insertCell().textContent = text;
+  }
+  return row;
+}
+
+function summarize(message, good) {
+  $('summary').textContent = message;
+  $('summary').className = good ? 'good' : 'bad';
+}
+
+$('run').addEventListener('click', async () => {
+  $('run').disabled = true;
+  $('rows').replaceChildren();
+  summarize('', true);
+  if (Date.now() >= Date.parse(upload.expiresAt)) {
+    summarize('El permiso ya caducó: S3 lo rechazaría todo y la prueba no demostraría nada.', false);
+    return;
+  }
+  try {
+    let failures = 0;
+    for (const [index, testCase] of buildCases(upload.fields, video.file).entries()) {
+      const row = addRow(index + 1, testCase);
+      const { outcome, detail } = await runCase(testCase, upload.url, upload.fields);
+      row.cells[3].textContent = detail;
+      row.cells[4].textContent = OUTCOMES[outcome];
+      row.cells[4].className = outcome === 'ok' ? 'good' : 'bad';
+      if (outcome === 'network' || outcome === 'cors') {
+        summarize('Prueba incompleta. Puedes repetirla con el mismo permiso mientras no caduque.', false);
+        $('run').disabled = false;
+        return;
+      }
+      if (outcome !== 'ok') {
+        failures++;
+      } else if (testCase.valid) {
+        finished = true;
+      }
+    }
+    summarize(
+      failures === 0 ? 'Los 7 casos dieron lo esperado.' : `${failures} de 7 casos no dieron lo esperado.`,
+      failures === 0,
+    );
+    $('run').disabled = finished;
+  } catch (error) {
+    summarize(`Error: ${error.message}`, false);
+  }
+});
+
+window.addEventListener('beforeunload', (event) => {
+  if (upload && !finished) {
+    event.preventDefault();
+  }
+});
+</script>
+</body>
+</html>
