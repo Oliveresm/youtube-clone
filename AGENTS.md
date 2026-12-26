@@ -34,7 +34,7 @@ Anything not covered by `docs/` or this file is undefined: ask the user before d
 * Keep changes small and focused on the current task.
 
 ## Configuration values
-**No task is done if it adds, changes or removes a variable without updating, in the same task, `docs/setup.md` and the matching example file** (`terraform.tfvars.example` or `.env.example`, always with made-up values). If the value was listed as pending in `docs/setup.md` §6, move it to §5.
+**No task is done if it adds, changes or removes a variable without updating, in the same task, `docs/setup.md` and the matching example file** (`terraform.tfvars.example` or `.env.example`, always with placeholders that the validation rejects, such as `"<your-project-id>"`). If the value was listed as pending in `docs/setup.md` §6, move it to §5.
 
 Where each kind of value goes:
 

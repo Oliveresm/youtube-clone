@@ -44,12 +44,9 @@ No value is required: the `local` profile has a default for each one. Ports `808
 git clone https://github.com/<owner>/<repo>.git
 cd <repo>/backend
 docker compose up -d
-./mvnw spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
-When it has started, `http://localhost:8080/api/actuator/health` answers `UP`. This profile signs uploads with fake credentials, so real uploads do not work.
-
-**Real sign-ins (optional).** Set `FIREBASE_PROJECT_ID` (section 5) in the same terminal, before starting the API:
+**Optional: real sign-ins.** Skip this if you only want to run the API. To accept them, set `FIREBASE_PROJECT_ID` (section 5) in the terminal where you will start the API:
 
 ```bash
 export FIREBASE_PROJECT_ID=<your-project-id>
@@ -58,6 +55,20 @@ export FIREBASE_PROJECT_ID=<your-project-id>
 ```powershell
 $env:FIREBASE_PROJECT_ID = "<your-project-id>"
 ```
+
+**Start the API.** In Bash:
+
+```bash
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+```
+
+In PowerShell, where the quotes are required:
+
+```powershell
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local"
+```
+
+When it has started, `http://localhost:8080/api/actuator/health` answers `UP`. This profile signs uploads with fake credentials, so real uploads do not work.
 
 **Tests.** Docker must be running, but the services of `docker compose` are not needed: the tests start their own.
 
@@ -269,6 +280,9 @@ These values do not exist in the code today. The task that creates each one move
 * `8080`: add an option when you start the API. Its address is then `http://localhost:8081`.
   ```bash
   ./mvnw spring-boot:run -Dspring-boot.run.profiles=local -Dspring-boot.run.arguments=--server.port=8081
+  ```
+  ```powershell
+  .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=local" "-Dspring-boot.run.arguments=--server.port=8081"
   ```
 * `5434`: in `backend/compose.yaml`, change `127.0.0.1:5434:5432` to `127.0.0.1:5435:5432`. Before starting the API, run `export DB_URL=jdbc:postgresql://localhost:5435/youtube_clone`.
 * `9324`: in `backend/compose.yaml`, change `127.0.0.1:9324:9324` to `127.0.0.1:9325:9324`. Before starting the API, run `export STATUS_QUEUE_URL=http://localhost:9325/000000000000/status`.
