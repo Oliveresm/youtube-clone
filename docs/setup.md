@@ -193,6 +193,8 @@ tofu plan
 tofu apply
 ```
 
+AWS then sends a message to `alert_email`. Open its **Confirm subscription** link within 48 hours: until you do, no alert reaches you, and nothing else warns you about it.
+
 ### Step 8: API image
 From the root of the repository, with your changes committed:
 
@@ -276,6 +278,48 @@ It answers 200 with `UP`. The address itself answers 404, because there is no we
 
 Then allow sign-ins from your site: in the Firebase console, open Authentication, Settings, Authorized domains, and add the domain of that address, without `https://`. It ends in `.cloudfront.net`. If you destroy `infra/main` and create it again, the domain changes: add the new one and remove the old one.
 
+### Step 11: Test the alerts
+An alarm emails you when the database starts to be billed for extra CPU use, and again when that stops. This test changes the state of the alarm by hand, so you do not need a real failure. Confirm the subscription of step 7 first.
+
+In Bash, set the name of the alarm like this:
+
+```bash
+ALARM=youtube-clone-rds-surplus-credits
+```
+
+In PowerShell:
+
+```powershell
+$ALARM = "youtube-clone-rds-surplus-credits"
+```
+
+The other commands are the same in both. First, check the subscription and the alarm:
+
+```bash
+aws sns list-subscriptions --region us-east-1 --query "Subscriptions[?ends_with(TopicArn, ':youtube-clone-alerts')].SubscriptionArn" --output text
+aws cloudwatch describe-alarms --region us-east-1 --alarm-names $ALARM --query "MetricAlarms[0].StateValue" --output text
+```
+
+The first must show an ARN, not `PendingConfirmation`. The second must show `OK`, also with the database stopped; a new alarm can take a few minutes.
+
+Then set the alarm off:
+
+```bash
+aws cloudwatch set-alarm-state --region us-east-1 --alarm-name $ALARM --state-value ALARM --state-reason "Manual test"
+```
+
+You receive one email for `ALARM` and, when AWS checks the real value again shortly after, another for `OK`. To see what the alarm sent:
+
+```bash
+aws cloudwatch describe-alarm-history --region us-east-1 --alarm-name $ALARM --history-item-type Action --max-items 5 --query "AlarmHistoryItems[].[Timestamp,HistorySummary]" --output table
+```
+
+Finally, check that your database publishes the metric. The list must not be empty if the database has been running in the last two weeks:
+
+```bash
+aws cloudwatch list-metrics --region us-east-1 --namespace AWS/RDS --metric-name CPUSurplusCreditsCharged --dimensions Name=DBInstanceIdentifier,Value=youtube-clone
+```
+
 **The deployment ends here for now.**
 
 ### Remove everything
@@ -296,6 +340,7 @@ Then allow sign-ins from your site: in the Firebase console, open Authentication
 | `aws_account_id` | The only account where `main` can be applied; also part of the bucket names | `infra/main/terraform.tfvars` | Step 3 | No, but private | Yes |
 | `firebase_project_id` | The API accepts only sign-ins from this project | `infra/main/terraform.tfvars` | Step 2 | No | Yes |
 | `admin_firebase_uids` | Who is an administrator: Firebase UIDs separated by commas, without spaces | `infra/main/terraform.tfvars` | Firebase console, Authentication, Users. A user appears after signing in once, so use `none` until the web page exists | No, but private | Yes (`none` is valid) |
+| `alert_email` | Receives the failure and extra cost alerts of the application | `infra/main/terraform.tfvars` | Your email address. Confirm the subscription from the email (step 7) | No, but private | Yes |
 | `api_image_tag` | Which API image runs | `infra/main/terraform.tfvars` | Step 8. Use `none` until you have an image | No | Yes (`none` is valid) |
 | `aws_region` | AWS region | Do not set it, in either stack. The state and the network are fixed to `us-east-1` | Default: `us-east-1` | No | No |
 | `bucket` | Where the state is stored | `-backend-config` option of `tofu init`, in both stacks | `youtube-clone-<account-id>` (step 4) | No, but private | Yes |
@@ -349,7 +394,6 @@ These values do not exist in the code today. The task that creates each one move
 
 | Value | What it is for | Task |
 |---|---|---|
-| `alert_email` | Receives failure alerts. You must confirm the subscription from the email | T4.7 |
 | Variables of the dispatcher and the worker (to be decided) | Video conversion | T5.1, T5.2 |
 | `VITE_*` (to be decided) | Firebase web configuration, public by design | T6.1, T6.2 |
 | `DEV_SITE_ORIGIN` | Only for frontend development: address of your deployed site (output `site_url`, step 10) | T6.1 |
@@ -370,6 +414,7 @@ These values do not exist in the code today. The task that creates each one move
 | The public address of the API answers 503 right after the apply that creates it | Normal during the first minutes, even with the API running. Wait and try again |
 | The public address of the API answers with a 5xx error that has no `code` | The API is off or still starting (step 9). After 60 days without requests, AWS also pauses the connection between API Gateway and the API: the first requests fail for a few minutes while it comes back |
 | The address of the site answers 404 | There is no `index.html` in the frontend bucket yet (step 10) |
+| No alert email arrives | The subscription is not confirmed (step 11 shows how to check it), or the message is in the spam folder: Outlook can send the confirmation email there. AWS deletes an unconfirmed subscription after 48 hours: apply `infra/main` again to receive a new confirmation email |
 | The public address answers 429 `Too Many Requests` | The request limit shared by all visitors was reached (`docs/architecture.md` §3). Wait a few seconds |
 
 **Change a local port.** These examples use the next port. Do not commit the change to `backend/compose.yaml`.

@@ -154,4 +154,4 @@ Like and dislike totals are counted from `reactions`; at this scale a stored cou
 
 ## 7. Export for the recommender
 
-The export reads `events` plus the title, description and duration of each video. It replaces `user_id` with a keyed hash and leaves out names, avatars, Firebase UIDs and comment text. The mechanism is defined in Phase 4.
+The export reads `events` plus the title, description and duration of each video. It replaces `user_id` with a keyed hash and leaves out names, avatars, Firebase UIDs and comment text. The mechanism is not defined and belongs to no current phase (`implementation-plan.md`, "Later").

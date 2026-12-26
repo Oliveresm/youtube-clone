@@ -9,13 +9,13 @@ This file only orders the work. Rules are in `AGENTS.md`, design in `docs/archit
 | 1. Bootstrap stack | ✅ Done | 5 of 5 |
 | 2. Backend, data and frontend specs | ✅ Done | 7 of 7 |
 | 3. Backend | ✅ Done | 8 of 8 |
-| 4. Infrastructure | 🔄 In progress | 7 of 8 |
+| 4. Infrastructure | ✅ Done | 8 of 8 |
 | 5. Transcoding pipeline | ⬜ To do | 0 of 4 |
 | 6. Frontend | ⬜ To do | 0 of 4 |
 | 7. CI/CD and hardening | ⬜ To do | 0 of 4 |
 | 8. Social features | ⬜ To do | Not split into tasks yet |
 
-**Next task:** T4.7 Alerts.
+**Next task:** Spike 6 (Phase 5, "Pending"), before building the worker.
 
 **Marks:** ✅ done, 🔄 in progress, ⬜ to do. A box is checked only when it is finished and verified.
 
@@ -29,7 +29,7 @@ This file only orders the work. Rules are in `AGENTS.md`, design in `docs/archit
 - [x] Repository, `.gitignore`, `AGENTS.md`, `CLAUDE.md` and the design documents committed
 - [x] Spikes 1 to 5 run and destroyed; findings merged into the architecture, code kept in `spikes/` as reference
 
-Note: the spikes did not verify the CloudWatch alarm → SNS email path (acceptance check 7). It is pending in Phase 5.
+Note: the spikes did not verify the CloudWatch alarm → SNS email path. T4.7 verified it; the full acceptance check 7, with a real message in a DLQ, belongs to Phase 5.
 
 ---
 
@@ -270,21 +270,16 @@ Ref: arch §3 (health check).
 
 ---
 
-## 🔄 Phase 4: Infrastructure (`infra/main`)
+## ✅ Phase 4: Infrastructure (`infra/main`)
 
 Build modules incrementally; the user applies and verifies each one. The cost decisions are in arch §1, §3 and §9.
 
 **Order:** T4.3, T4.5, T4.4, T4.6, T4.7. The API does not start without the names of the two video buckets (fixed in `infra/main/compute.tf`) and the URL of the `status` queue, so T4.5 came before switching it on.
 
-### Pending (from Phase 2)
+### Decisions left from Phase 2
 
-- [ ] Choose the metric of the RDS CPU alarm (arch §3): decided in T4.7
-- [ ] Decide whether to stop RDS in months without use (arch §9). To take into account:
-  * RDS and the ECS service are stopped and started together
-  * Set the desired count to 0 before stopping RDS
-  * Wait until RDS is available before setting the desired count back to 1
-  * AWS starts a stopped RDS instance again by itself after 7 days
-- [ ] Define the export mechanism of the recommender, with anonymization (`docs/data-model.md` §7)
+- [x] Metric of the RDS CPU alarm: `CPUSurplusCreditsCharged` (arch §3)
+- [x] RDS and the API are switched off together when they are not in use (arch §9, `docs/setup.md` §4 step 9)
 
 ### ✅ T4.0 Bootstrap: `iam:PassRole` of the `infra` role
 
@@ -359,18 +354,22 @@ Ref: arch §4, `docs/frontend-spec.md` §6, `docs/setup.md` §4 step 10.
   - [x] Reading either bucket directly returns 403
   - [x] The raw bucket accepts the CloudFront origin and `http://localhost:5173`, and no other
 
-### ⬜ T4.7 Alerts
+### ✅ T4.7 Alerts
 
-Ref: arch §5.3 and §3 (RDS CPU alarm).
+Ref: arch §5.3 and §3 (RDS CPU alarm), `docs/setup.md` §4 step 11. The DLQ alarms belong to T5.3.
 
-- [ ] **First step:** choose the alarm metric with the user: CPU usage or surplus credits
-- [ ] `alerts` SNS topic with the `alert_email` variable
-- [ ] RDS CPU alarm that notifies the topic
-- [ ] Register `alert_email` in `docs/setup.md` and in `infra/main/terraform.tfvars.example`
+- [x] **First step:** alarm metric chosen with the user: surplus credits charged
+- [x] `alerts` SNS topic with an email subscription (`alert_email`)
+- [x] RDS alarm that notifies the topic when it fires and when it returns to normal
+- [x] `alert_email` registered in `docs/setup.md` and in `infra/main/terraform.tfvars.example`
+- [x] **Done when:**
+  - [x] The email subscription is confirmed
+  - [x] With the database stopped, the alarm is `OK`
+  - [x] `CPUSurplusCreditsCharged` exists for the `youtube-clone` instance
+  - [x] Setting the alarm to `ALARM` by hand sends an email, and its return to `OK` sends another
 
 ### Phase 4 done when
 
-- [ ] `tofu apply` works from the CI `infra` role with approval
 - [x] The deployed backend answers through CloudFront at `/api/...`
 
 ---
@@ -386,7 +385,6 @@ Ref: arch §5.3 and §3 (RDS CPU alarm).
   - [ ] Whether acceptance test 5 works: stopping the task mid-conversion leads to a second attempt that ends `READY`
 - [ ] Use its results to set the final worker task size (`docs/worker-contract.md` §7)
 - [ ] Use its results to confirm or change the conversion timeout (`docs/worker-contract.md` §3)
-- [ ] Verify the CloudWatch alarm → SNS email path
 
 ### ⬜ T5.1 Dispatcher Lambda
 
@@ -493,6 +491,7 @@ Uses the `infra` role and environment (arch §7).
 - [ ] Apply after approval
 - [ ] Register every GitHub secret or variable it needs in `docs/setup.md`
 - [ ] Register there how the workflow receives the values of `terraform.tfvars`, which are not in git
+- [ ] **Done when:** `tofu apply` works from the CI `infra` role with approval
 
 ### ⬜ T7.3 Destroy test
 
@@ -515,3 +514,11 @@ Designed already, built here after the rest of the system works. Ref: requiremen
 - [ ] Endpoints (`docs/api-contract.md` §7)
 - [ ] Comment limits (`docs/limits-and-abuse.md` §7)
 - [ ] UI (`docs/frontend-spec.md` §7)
+
+---
+
+## Later
+
+Ideas outside the phases. Decide them with the user before starting.
+
+* Export for the recommender, with anonymization (`docs/data-model.md` §7): its mechanism is not defined.

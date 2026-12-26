@@ -42,7 +42,8 @@ Everything runs in the region `us-east-1`. Two independent OpenTofu stacks:
 * **Database (RDS PostgreSQL `db.t4g.micro`, Single-AZ):**
   * Engine: the PostgreSQL major version of requirements §2.
   * Placed in the public subnets but with `publicly_accessible = false`.
-  * T4g instances run in Unlimited CPU credit mode, so sustained CPU use is billed as surplus credits. A CloudWatch alarm on RDS CPU usage or surplus credits notifies the `alerts` topic (section 5.3); the exact metric is chosen in Phase 4.
+  * T4g instances run in Unlimited CPU credit mode, so sustained CPU use is billed as surplus credits. A CloudWatch alarm notifies the `alerts` topic (section 5.3): `AWS/RDS` `CPUSurplusCreditsCharged` > 0, period 300 s (RDS publishes it every 5 minutes), `treat_missing_data = notBreaching` because the database is often stopped.
+  * The alarm fires when credits are already being billed, not before: AWS bills the surplus above what the instance earns in 24 hours, or all of it when the instance stops. **Accepted limit:** the surplus billed by stopping the instance (about $0.36 at most) may send no email, because a stopped instance publishes no metrics.
   * DB subnet group across 2 AZs.
   * RDS SG allows ingress only from the ECS SG on 5432.
   * Storage: 20 GB gp3, encrypted with the AWS managed key (`aws/rds`).
@@ -112,6 +113,8 @@ Two Standard queues, each with its own DLQ and DLQ alarm (5.2 step 4):
 ### 5.3 Alerts
 One SNS topic `alerts` in the `main` stack with an email subscription (variable `alert_email`, the admin's address, registered in `docs/setup.md`; the subscription must be confirmed from the email). It is used by the two DLQ alarms, the RDS CPU credit alarm (section 3) and, directly, as the OnFailure destination of the dispatcher Lambda (section 5.2 step 2). Video owners get no email; they see failures in the application. The Budget does not use this topic (it has its own email notifications).
 
+The RDS alarm also notifies when it returns to `OK`. The topic has no KMS encryption: CloudWatch cannot publish to a topic that uses the default SNS key, a customer-managed key is ruled out (section 1), and the messages carry no secrets.
+
 ## 6. Video State Rules
 Video states, their allowed transitions and how they are enforced in SQL: `docs/data-model.md` §4. The cleanup job that marks unfinished videos `FAILED`: `docs/limits-and-abuse.md` §4.
 
@@ -160,6 +163,7 @@ Video states, their allowed transitions and how they are enforced in SQL: `docs/
 | Cloud Map private DNS namespace (Route 53 hosted zone) | ~0.5 |
 | API Gateway HTTP API | usage-based: 1.00 per million requests, no fixed cost |
 | CloudFront | usage-based: free up to 1 TB and 10 million requests a month, no fixed cost and no cap (section 4) |
+| Alerts (SNS email and CloudWatch alarms) | ~0.1 per alarm; free up to 10 alarms and 1,000 emails a month |
 | S3, logs, SQS, Lambda, ECR | ~2 |
 | Worker (Fargate Spot, FFmpeg) | usage-based (the main variable), bounded by the 600 min/month brake of `docs/limits-and-abuse.md` §1; spike 6 measures the real cost |
 | **Total (excluding the worker)** | **~25** |
@@ -168,4 +172,4 @@ RDS free tier eligibility depends on account age and the current AWS free tier t
 
 RDS CPU credits are not in the table: sustained CPU use above the baseline costs $0.075 per vCPU-hour, with no cap (section 3).
 
-RDS is the largest fixed cost. Stopping it in months without use is an option (AWS starts a stopped instance again after 7 days); whether to do it is decided in Phase 4.
+RDS is the largest fixed cost. **Decided:** RDS and the API are switched off together when they are not in use, the API first, and switched on in the opposite order (`docs/setup.md` §4 step 9). AWS starts a stopped instance again after 7 days, so a longer pause needs stopping it again.

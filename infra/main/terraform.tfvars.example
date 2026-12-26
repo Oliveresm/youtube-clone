@@ -7,6 +7,9 @@ firebase_project_id = "<your-project-id>"
 # Separated by commas without spaces; "none" to have no admin.
 admin_firebase_uids = "<admin-uids-or-none>"
 
+# Receives the alerts. Confirm the subscription from the email after the apply.
+alert_email = "<your-email>"
+
 # Tag of an image pushed to ECR, or "none" until you have one: the service starts
 # switched off, so the first apply needs no image.
 api_image_tag = "<image-tag-or-none>"

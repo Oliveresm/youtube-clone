@@ -37,6 +37,16 @@ variable "admin_firebase_uids" {
   }
 }
 
+variable "alert_email" {
+  description = "Email address that receives the alerts. Its subscription must be confirmed from the email."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[^@\\s<>,]+@[^@\\s<>,]+\\.[^@\\s<>,.]+$", var.alert_email))
+    error_message = "It must be one valid email address, such as name@example.com."
+  }
+}
+
 variable "api_image_tag" {
   description = "Tag of the API image in ECR, such as the short commit hash. Changing it deploys that image."
   type        = string

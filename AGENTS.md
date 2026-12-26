@@ -22,7 +22,7 @@ If something is undefined, ambiguous, or two documents conflict: **ask the user.
 If a design decision changes, update the one file that owns it in the same change.
 
 ## Not yet defined (ask before assuming)
-A few decisions are deliberately left for later. Each one is listed, with the task that settles it, in `docs/implementation-plan.md`: the "Pending" lists of Phases 4 and 5, T7.1 (the `app-deploy` permissions for the worker image and the dispatcher code) and T7.2 (how the infra plan runs on a pull request). Do not decide them earlier, and do not decide them without the user.
+A few decisions are deliberately left for later. Each one is listed, with the task that settles it, in `docs/implementation-plan.md`: the "Pending" list of Phase 5, the "Later" section, T7.1 (the `app-deploy` permissions for the worker image and the dispatcher code) and T7.2 (how the infra plan runs on a pull request). Do not decide them earlier, and do not decide them without the user.
 Anything not covered by `docs/` or this file is undefined: ask the user before deciding it.
 
 ## Hard rules
