@@ -39,7 +39,7 @@ An upload request is accepted only if all of these hold, checked in this order:
 **Known limit.** One person can own several Google accounts. Slots only slow that person down; the global brake is what bounds the cost.
 
 ### Admin
-* An account is admin when its Firebase UID (`sub`) is in the configured list. The list lives in SSM Parameter Store and reaches the backend as an environment variable. It is never committed or stored in the database.
+* An account is admin when its Firebase UID (`sub`) is in the configured list. The list lives in SSM Parameter Store and reaches the backend as an environment variable. It is never committed or stored in the database. How to set it: `setup.md` §5.
 * The admin is exempt from slots, the one-upload-at-a-time rule, the global brake, `uploads_enabled`, `can_upload`, moderation and comment limits. Admin uploads reserve 0 seconds and do not touch the counters.
 * Technical ceilings still apply to the admin: 60 min and 5 GB per video (5 GB is the S3 maximum for a single POST).
 

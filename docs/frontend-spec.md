@@ -10,7 +10,7 @@ Pages and behavior of the site. Requests, responses and error codes are in `api-
 * Interface text in Spanish, all in one file. Code in English.
 * Name: **YouTube Clone**. It does not use YouTube's logo, and the footer says "Proyecto escolar, sin relación con YouTube".
 
-Configuration comes from `VITE_*` variables at build time (Firebase web config). These values are public by design; nothing secret goes in the frontend.
+Configuration comes from `VITE_*` variables at build time (Firebase web config). These values are public by design; nothing secret goes in the frontend. Which values to provide: `setup.md`.
 
 ## 2. Pages
 
@@ -128,7 +128,7 @@ Components use only these variables, never fixed colors.
 
 * CloudFront serves the build from the frontend bucket. The CloudFront Function on the default behavior rewrites any path whose last segment has no file extension to `/index.html`, so routes work when reloaded. `/api/*` and `/videos/*` have their own behaviors and are not affected; for that reason no page route may start with `/api` or `/videos`.
 * `index.html` is served with `no-cache`. Files in `assets/` have a hash in their name and are cached for a year.
-* Local development: Vite runs on its default port, 5173. It forwards `/api` to `localhost:8080` and `/videos` to the deployed site, whose address comes from the local variable `DEV_SITE_ORIGIN`. Until Phase 4 there is no deployed site, so playback is tested with a sample video in `public/`.
+* Local development: Vite runs on its default port, 5173. It forwards `/api` to `localhost:8080` and `/videos` to the deployed site, whose address comes from the local variable `DEV_SITE_ORIGIN` (`setup.md`). Until Phase 4 there is no deployed site, so playback is tested with a sample video in `public/`.
 
 ## 7. Phase 8 (later)
 

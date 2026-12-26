@@ -1,3 +1,4 @@
+# Copy to terraform.tfvars (never committed). Where to get each value: docs/setup.md
 aws_account_id = "123456789012"
 
 firebase_project_id = "my-firebase-project"

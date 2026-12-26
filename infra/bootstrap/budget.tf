@@ -1,4 +1,4 @@
-# The budget already exists (created by hand). Adopt it with:
+# Only if the account already has a budget with this name (docs/setup.md), adopt it with:
 #   tofu import aws_budgets_budget.monthly <account-id>:youtube-clone-budget
 # account_id is omitted on purpose: the provider defaults to the caller's account.
 resource "aws_budgets_budget" "monthly" {

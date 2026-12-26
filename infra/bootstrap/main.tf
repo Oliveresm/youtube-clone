@@ -4,7 +4,8 @@ locals {
   state_bucket_name = "youtube-clone-${data.aws_caller_identity.current.account_id}"
 }
 
-# The bucket already exists (created by hand). Adopt it with:
+# The bucket is created by hand, because it holds the state of this stack
+# (docs/setup.md). Adopt it with:
 #   tofu import aws_s3_bucket.state <bucket-name>
 resource "aws_s3_bucket" "state" {
   bucket = local.state_bucket_name

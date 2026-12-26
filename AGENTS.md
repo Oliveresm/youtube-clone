@@ -14,6 +14,7 @@ Each fact lives in exactly one file. Read the relevant one **before** writing co
 * `docs/api-contract.md` (D1): the HTTP contract between frontend and backend (endpoints, access levels, video object, upload flow, error codes). Read it before writing or calling any endpoint.
 * `docs/worker-contract.md` (D5): how an upload becomes a playable video (dispatcher Lambda, `jobs` queue, FFmpeg worker, validation, output keys, status messages, worker AWS resources and permissions). Read it before implementing the dispatcher, the worker, the status consumer or the pipeline infrastructure.
 * `docs/frontend-spec.md` (D3): the frontend stack, pages, flows, session handling, error texts, theme and hosting of the build. Read it before writing any frontend code.
+* `docs/setup.md`: **which values** a person must provide to run the project with their own accounts, where each one is written and where to get it. The only place that explains it; other documents link to it. Read it before adding, changing or removing any configuration value.
 
 Every new document goes in `docs/`. The repository root holds only `AGENTS.md`, `CLAUDE.md` and `README.md`.
 
@@ -31,6 +32,23 @@ Anything not covered by `docs/` or this file is undefined: ask the user before d
 * Do not add services, features or dependencies that are not described in the documents.
 * Only claim that tests or commands passed if you ran them and saw the output. Report failures honestly.
 * Keep changes small and focused on the current task.
+
+## Configuration values
+**No task is done if it adds, changes or removes a variable without updating, in the same task, `docs/setup.md` and the matching example file** (`terraform.tfvars.example` or `.env.example`, always with made-up values). If the value was listed as pending in `docs/setup.md` §6, move it to §5.
+
+Where each kind of value goes:
+
+| Kind | Where |
+|---|---|
+| Secret | Only SSM Parameter Store (`SecureString`). Never in git, in `terraform.tfvars` or in the state (arch §7) |
+| Infrastructure configuration | `terraform.tfvars` of its stack |
+| API configuration | Environment variables of the task definition. A value that depends on the person enters through `terraform.tfvars` |
+| Public frontend values | `VITE_*`. They end up in the browser: never a secret |
+| Frontend values only for local development | Local `.env` file, without the `VITE_` prefix |
+| Values that GitHub Actions needs | GitHub secrets or variables |
+
+* The admin UID list is not a secret (arch §8): it is in `terraform.tfvars` and in an SSM `String`, so its value is in the state.
+* Never write a value of a specific person or account (account ID, email, GitHub owner or IDs, ARN) in code or documents. A variable for one has no default.
 
 ## Working with several agents
 * One task per agent. Work on a branch named `<agent>/<task-id>` (e.g. `claude/T1.1`, `gemini/T3.2`). Never commit directly to `main`.
@@ -61,7 +79,7 @@ The architecture document has the full list and rationale. The ones that most of
 ## Stack, commands and language
 * Stack: see `docs/requirements.md` section 2. AWS provider `~> 5.0`, region `us-east-1`. Repository and CI identity: architecture section 7.
 * Infra commands (inside `infra/<stack>`): `tofu init`, `tofu fmt -check`, `tofu validate`, `tofu plan`.
-* Backend config: `infra/bootstrap` uses a partial S3 backend, so its init needs the bucket: `tofu init -backend-config="bucket=youtube-clone-<account-id>"` (get the account ID with `aws sts get-caller-identity`). `infra/main` will use its own key, `main/terraform.tfstate`, in the same bucket.
+* Backend config: `infra/bootstrap` uses a partial S3 backend, so its init needs the bucket: `tofu init -backend-config="bucket=youtube-clone-<account-id>"` (`docs/setup.md` §4). `infra/main` uses the same option and its own key, `main/terraform.tfstate`, in the same bucket.
 * Reply to the user in **Spanish**. Code, comments, commit messages and documentation in **English**.
 
 ## Build and test (D4)

@@ -1,0 +1,222 @@
+# Setup Guide
+
+How to run this project with your own accounts. This is the only document that explains which values you must provide and where they go. What the system is and why it is built this way: `README.md` and `docs/architecture.md`.
+
+You can stop after section 3 if you only want to run the backend on your computer: it is free and needs no cloud account.
+
+## 1. What you will get
+
+A video sharing site: a web page, an API (`backend/`), a PostgreSQL database and a pipeline that converts videos, all on AWS. The AWS resources are described as code and created with OpenTofu, in two groups called stacks:
+
+| Stack | Contains | How often |
+|---|---|---|
+| `infra/bootstrap` | The bucket that stores the OpenTofu state, a cost alert, and the roles that let GitHub Actions use your AWS account | Applied once, kept |
+| `infra/main` | The application: network, database, API | Applied on every change, can be destroyed |
+
+The **state** is the file where OpenTofu remembers what it created. It can hold sensitive values, so it lives in a private bucket and never in git.
+
+**What works today:** the backend on your computer, the `bootstrap` stack, and the network, database and API service of `main`. **What does not work yet:** the API cannot start on AWS (task T4.5 is missing), and there is no public address, video conversion or web page. Section 6 lists what each of those will ask you for.
+
+**Cost:** about $25 a month for the finished system (`docs/architecture.md` §9). Creating `infra/main` already starts the database, its largest fixed cost.
+
+## 2. Requirements
+
+| Tool | Needed for |
+|---|---|
+| Git, and Docker running | Everything |
+| Java 17 | Backend. Maven is not needed: the repository includes `mvnw` |
+| OpenTofu 1.11 or later | Deploying |
+| AWS CLI v2 | Deploying |
+
+Commands are written for Bash. On Windows, use Git Bash.
+
+Accounts, only for deploying:
+* **AWS**, with an administrator user for yourself.
+* **GitHub**, with your own copy of this repository.
+* **Firebase** (Google), free, for sign-in.
+
+## 3. Run the backend on your computer
+
+No value is required: the `local` profile has a default for each one.
+
+```bash
+cd backend
+docker compose up -d
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+```
+
+When it has started, `http://localhost:8080/api/actuator/health` answers `UP`. This profile signs uploads with fake credentials, so real uploads do not work. To accept real sign-ins, set `FIREBASE_PROJECT_ID` (section 5) before starting it.
+
+## 4. Deploy to AWS
+
+Follow the steps in order; each one starts from the root of the repository. Section 5 explains every value they mention.
+
+`<account-id>` is your 12-digit AWS account ID. Review each plan before you accept an apply.
+
+### Step 1: Your copy of the repository
+Fork it, or push it to a new repository of yours. Then get its numeric IDs. For a public repository:
+
+```bash
+curl -s https://api.github.com/repos/<owner>/<repo>
+```
+
+In the answer, `owner.login` and `owner.id` are the owner and its ID; `name` and the first `id` are the repository and its ID. For a private repository, use `gh api repos/<owner>/<repo>` after signing in with the GitHub CLI.
+
+Your repository must use the subject format **with IDs**, because the AWS roles trust exactly that text. GitHub does this by default for repositories created, renamed or transferred after July 15, 2026. For an older one, turn on immutable subject claims in its Actions OIDC settings ([GitHub documentation](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims)).
+
+### Step 2: Firebase
+1. Create a project in the [Firebase console](https://console.firebase.google.com).
+2. In Authentication, enable the **Google** sign-in provider.
+3. Write down the **project ID** from Project settings. It is not the project name or the project number.
+
+No service account or private key is needed. Do not create one.
+
+### Step 3: Access to AWS
+Sign in with the AWS CLI using temporary credentials, for example with IAM Identity Center (`aws configure sso`). Do not create permanent access keys. If you use a named profile, run `export AWS_PROFILE=<profile>` so that OpenTofu uses it too.
+
+This command must show the account you want to use. Its `Account` field is your `<account-id>`:
+
+```bash
+aws sts get-caller-identity
+```
+
+### Step 4: State bucket
+OpenTofu needs this bucket before it can create anything, so it is the only resource you create by hand. The name must be exactly this one:
+
+```bash
+aws s3api create-bucket --bucket youtube-clone-<account-id> --region us-east-1
+```
+
+### Step 5: `bootstrap` stack
+```bash
+cd infra/bootstrap
+cp terraform.tfvars.example terraform.tfvars
+```
+
+Fill in `terraform.tfvars`, then:
+
+```bash
+tofu init -backend-config="bucket=youtube-clone-<account-id>"
+tofu import aws_s3_bucket.state youtube-clone-<account-id>
+```
+
+In a new AWS account, go straight to the plan. In an account you already use, check two things first, because OpenTofu cannot create something that already exists:
+
+* If `aws iam list-open-id-connect-providers` shows `token.actions.githubusercontent.com`, import it. The stack will then manage it and leave `sts.amazonaws.com` as its only client ID, so check that nothing else depends on another one:
+  ```bash
+  tofu import aws_iam_openid_connect_provider.github arn:aws:iam::<account-id>:oidc-provider/token.actions.githubusercontent.com
+  ```
+* If you already have a budget named `youtube-clone-budget`, import it:
+  ```bash
+  tofu import aws_budgets_budget.monthly <account-id>:youtube-clone-budget
+  ```
+
+```bash
+tofu plan
+tofu apply
+```
+
+The plan must not destroy or replace anything.
+
+### Step 6: GitHub
+In the settings of your repository:
+
+1. Under Secrets and variables, Actions: create the repository secret `AWS_ACCOUNT_ID`.
+2. Under Environments: create `infra`, add yourself as a **required reviewer**, and allow only the `main` branch. This approval is what protects your AWS account, because the role behind it is almost an administrator. On the Free, Pro and Team plans, required reviewers exist only in **public** repositories.
+3. In the Actions tab, run the `oidc-test` workflow from `main` and approve the `infra` job. Both jobs must succeed. In a fork you must enable Actions first.
+
+### Step 7: `main` stack
+This step starts to cost money.
+
+```bash
+cd infra/main
+cp terraform.tfvars.example terraform.tfvars
+```
+
+Fill in `terraform.tfvars`. You have no image yet, so leave `api_image_tag` as it is: the API is created switched off. Then:
+
+```bash
+tofu init -backend-config="bucket=youtube-clone-<account-id>"
+tofu plan
+tofu apply
+```
+
+### Step 8: API image
+From the root of the repository, with your changes committed:
+
+```bash
+REPOSITORY=$(tofu -chdir=infra/main output -raw backend_repository_url)
+TAG=$(git rev-parse --short HEAD)
+
+aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin "${REPOSITORY%%/*}"
+docker build --platform linux/amd64 -t "$REPOSITORY:$TAG" backend
+docker push "$REPOSITORY:$TAG"
+echo "$TAG"
+```
+
+Write that tag in `api_image_tag` and apply `infra/main` again. A tag cannot be reused: every new image needs a new one.
+
+**The deployment ends here for now.** Leave the API switched off: it cannot start until task T4.5 creates its buckets and its queue.
+
+### Remove everything
+`tofu destroy` in `infra/main` deletes the application **and all its data**, and stops its costs. The `bootstrap` stack is meant to stay.
+
+## 5. Values
+
+### Values you provide
+`terraform.tfvars` is never committed. Each stack has a `terraform.tfvars.example` to copy.
+
+| Name | What it is for | Where you write it | Where you get it | Secret | Required |
+|---|---|---|---|---|---|
+| `budget_email` | Receives the cost alerts | `infra/bootstrap/terraform.tfvars` | Your email address | No, but private | Yes |
+| `github_owner` | Owner of the repository that the CI roles trust | `infra/bootstrap/terraform.tfvars` | Step 1, `owner.login`, same upper and lower case | No | Yes |
+| `github_owner_id` | Its numeric ID, so a recycled name is not trusted | `infra/bootstrap/terraform.tfvars` | Step 1, `owner.id` | No | Yes |
+| `github_repo` | Repository that the CI roles trust | `infra/bootstrap/terraform.tfvars` | Step 1, `name`, same upper and lower case | No | Yes |
+| `github_repo_id` | Its numeric ID | `infra/bootstrap/terraform.tfvars` | Step 1, `id` | No | Yes |
+| `aws_account_id` | The only account where `main` can be applied; also part of the bucket names | `infra/main/terraform.tfvars` | Step 3 | No, but private | Yes |
+| `firebase_project_id` | The API accepts only sign-ins from this project | `infra/main/terraform.tfvars` | Step 2 | No | Yes |
+| `admin_firebase_uids` | Who is an administrator: Firebase UIDs separated by commas, without spaces | `infra/main/terraform.tfvars` | Firebase console, Authentication, Users. A user appears after signing in once, so use `none` until the web page exists | No, but private | Yes (`none` is valid) |
+| `api_image_tag` | Which API image runs | `infra/main/terraform.tfvars` | Step 8 | No | Yes |
+| `aws_region` | AWS region | Do not set it, in either stack. The state and the network are fixed to `us-east-1` | Default: `us-east-1` | No | No |
+| `bucket` | Where the state is stored | `-backend-config` option of `tofu init`, in both stacks | `youtube-clone-<account-id>` (step 4) | No, but private | Yes |
+| `AWS_ACCOUNT_ID` | Lets the workflows build the names of the AWS roles | GitHub repository secret | Step 3 | No; stored as a secret so logs hide it | Yes, for GitHub Actions |
+
+After changing `admin_firebase_uids`, apply and restart the API: it reads the list only when it starts.
+
+### Variables of the API
+On AWS, OpenTofu fills in all of them: **do not write them anywhere**. On your computer the `local` profile has defaults, and an environment variable with the same name replaces them.
+
+| Name | What it is for | Value on AWS | Default on your computer | Secret | Required locally |
+|---|---|---|---|---|---|
+| `DB_URL` | Address of the database | Calculated | The database of `compose.yaml` | No | No |
+| `DB_USERNAME` | Database user | Fixed in the code | `youtube_clone` | No | No |
+| `DB_PASSWORD` | Database password | Generated by OpenTofu and stored only in SSM, as `/youtube-clone/db-password` | `local` | **Yes** (on AWS) | No |
+| `AWS_REGION` | Region of the bucket and the queue | `aws_region` | `us-east-1` | No | No |
+| `RAW_BUCKET` | Bucket for uploaded files | Calculated from `aws_account_id` | A placeholder | No | No |
+| `PROCESSED_BUCKET` | Bucket for converted videos | Calculated from `aws_account_id` | A placeholder | No | No |
+| `STATUS_QUEUE_URL` | Queue with the results of the conversions | Calculated from `aws_account_id` | The queue of `compose.yaml` | No | No |
+| `FIREBASE_PROJECT_ID` | Project whose sign-ins are accepted | `firebase_project_id` | A placeholder that rejects every real sign-in | No | Only to test real sign-ins |
+| `ADMIN_FIREBASE_UIDS` | Administrators | `admin_firebase_uids`, through SSM | Empty: nobody | No, but private | No |
+
+## 6. Not available yet
+
+These values do not exist in the code today. The task that creates each one moves it to section 5. Names marked "to be decided" are chosen in that task.
+
+| Value | What it is for | Task |
+|---|---|---|
+| `alert_email` | Receives failure alerts. You must confirm the subscription from the email | T4.7 |
+| Variables of the dispatcher and the worker (to be decided) | Video conversion | T5.1, T5.2 |
+| `VITE_*` (to be decided) | Firebase web configuration, public by design | T6.1, T6.2 |
+| `DEV_SITE_ORIGIN` | Only for frontend development: address of your deployed site | T6.1 |
+| CloudFront domain in the Firebase authorized domains | Allows sign-in from your site. It is a setting of the Firebase console, not a variable | T6.2 |
+| GitHub secrets or variables for deployments (to be decided) | CI/CD | T7.1, T7.2 |
+
+## 7. Common problems
+
+| Problem | Cause |
+|---|---|
+| `Not authorized to perform sts:AssumeRoleWithWebIdentity` in GitHub Actions | The role does not trust your repository. Check the four `github_*` values, including upper and lower case, that the repository uses the subject format with IDs (step 1), and that the workflow runs from `main` |
+| `tofu init` cannot find the bucket | Step 4 is missing, the name is different, or you are signed in to another account |
+| `tofu` asks for a value on the screen | It is missing from `terraform.tfvars` |
+| `tofu` in `infra/main` refuses the account | You are signed in to an account other than `aws_account_id` |
+| The bootstrap apply says that a resource already exists | Import it (step 5) |

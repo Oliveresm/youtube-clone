@@ -16,6 +16,9 @@ A video sharing site built on AWS as a school portfolio project: users sign in w
 * In progress: the application infrastructure (Phase 4).
 * Next: the video pipeline, the frontend and CI/CD.
 
+## Run it yourself
+[Setup guide](docs/setup.md): requirements, accounts, steps and every value you need, to run it on your computer or deploy it to your own AWS account.
+
 ## Documentation
 * [Architecture](docs/architecture.md): how it is built on AWS.
 * [Requirements](docs/requirements.md): what it must do and the acceptance checks.

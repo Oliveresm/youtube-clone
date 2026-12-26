@@ -3,12 +3,9 @@
 # Partial configuration: the bucket name (youtube-clone-<account-id>) is NOT
 # written here so the account ID stays out of the repository.
 #
-# One-time migration of the existing local state (run by the user, from infra/bootstrap):
+# The bucket must exist first (docs/setup.md). Run from infra/bootstrap:
 #
-#   tofu init -migrate-state -backend-config="bucket=youtube-clone-<account-id>"
-#
-# Answer "yes" when asked to copy the local state to the new backend.
-# Later inits use the same command without -migrate-state (or add -reconfigure).
+#   tofu init -backend-config="bucket=youtube-clone-<account-id>"
 terraform {
   backend "s3" {
     key          = "bootstrap/terraform.tfstate"

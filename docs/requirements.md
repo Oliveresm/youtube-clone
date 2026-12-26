@@ -64,7 +64,7 @@ The application is a video streaming platform using adaptive bitrate streaming (
 * RDS is not publicly accessible; the ECS service accepts traffic only from the API Gateway VPC Link (arch §3).
 * ECS uses separate execution and task roles with least privilege (arch §8). The worker has no database access, no secrets and no inbound ports (`docs/worker-contract.md` §7).
 * CI/CD uses OIDC with two roles and no static IAM keys (arch §7).
-* Application secrets come from SSM Parameter Store; non-secret configuration is passed as environment variables (arch §8). Infrastructure-generated secrets live in the restricted remote state, and outputs containing them are `sensitive = true`.
+* Application secrets come from SSM Parameter Store; non-secret configuration is passed as environment variables (arch §8). Infrastructure-generated secrets live only in SSM, never in the state, and outputs containing secrets are `sensitive = true` (arch §7). Which values to provide: `docs/setup.md`.
 
 ## 5. Acceptance Checks
 1. API Gateway → VPC Link → Cloud Map (SRV) → Fargate works with the SG restriction and the `/api` context path.

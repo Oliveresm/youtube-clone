@@ -2,6 +2,8 @@
 
 This file only orders the work. Rules are in `AGENTS.md`, design in `docs/architecture.md` (arch), requirements in `docs/requirements.md`. A task is done only when its **Done when** criteria are verified with real command output.
 
+**Variables:** a task that adds, changes or removes a variable is not done until `docs/setup.md` and the matching example file are updated in that same task (`AGENTS.md`, "Configuration values"). The pending tasks that are expected to create variables repeat it.
+
 ## Completed work
 * Repository, `.gitignore`, `AGENTS.md`, `CLAUDE.md` and the design documents are committed.
 * Spikes 1 to 5 were run and destroyed; their findings are already merged into the architecture document. The code stays in `spikes/` as reference. One path was not verified: the CloudWatch alarm → SNS email (acceptance check 7).
@@ -14,7 +16,7 @@ Prerequisites (user): the email address for budget alerts.
 **T1.1 State bucket: DONE.** In `infra/bootstrap`, manage the existing state bucket with the settings in arch §2, as the resource `aws_s3_bucket.state`, with `lifecycle { prevent_destroy = true }`. The bucket was created by hand, is empty, and is named `youtube-clone-<account-id>`: build the name from `aws_caller_identity` (no hardcoded account id). The user adopts it into the stack's state with `tofu import aws_s3_bucket.state <bucket-name>` before the plan; the agent does not run the import.
 *Done when:* after the import, `tofu plan` shows only in-place updates or creations for versioning, Block Public Access, SSE-S3 and the TLS-only policy, and no destroy or replacement of the bucket.
 
-**T1.2 AWS Budget: DONE.** The budget `youtube-clone-budget` ($30 monthly) already exists, created by hand in the console. Adopt it instead of creating another: manage it as `aws_budgets_budget.monthly` with the limit and notifications from arch §2. The user imports it first with `tofu import aws_budgets_budget.monthly <account-id>:youtube-clone-budget`; the agent does not run the import. The email is the variable `budget_email` (no default), set in a non-committed `terraform.tfvars`; provide `terraform.tfvars.example`.
+**T1.2 AWS Budget: DONE.** The budget `youtube-clone-budget` ($30 monthly) already exists, created by hand in the console. Adopt it instead of creating another: manage it as `aws_budgets_budget.monthly` with the limit and notifications from arch §2. The user imports it first with `tofu import aws_budgets_budget.monthly <account-id>:youtube-clone-budget`; the agent does not run the import. The email is the variable `budget_email` (`docs/setup.md` §5).
 *Done when:* after the import, `tofu plan` shows no destroy or replacement of the budget, and any in-place update only aligns it with arch §2 (three notifications, the user's email as subscriber).
 
 **T1.3 GitHub OIDC provider and CI roles: DONE.** In `infra/bootstrap`, as decided in arch §7 (names, trust policies, permissions, boundary). The agent first proposes the design in Plan mode; the user reviews it before any code is written. The GitHub OIDC provider already exists in the account (`arn:aws:iam::<account-id>:oidc-provider/token.actions.githubusercontent.com`; there can be only one per URL): adopt it as `aws_iam_openid_connect_provider.github` instead of creating it. The user imports it before the plan (`tofu import aws_iam_openid_connect_provider.github <arn>`); the agent does not run the import. Before that, the user checks its client IDs and which existing roles trust it, so adopting it cannot break anything else.
@@ -23,7 +25,7 @@ Prerequisites (user): the email address for budget alerts.
 **T1.4 GitHub Environment and OIDC test: DONE.** The user creates the `infra` environment in GitHub with required reviewers. The agent adds a test workflow `.github/workflows/oidc-test.yml` that assumes `youtube-clone-app-deploy` from `main`, and `youtube-clone-infra` from the `infra` environment (after approval), and only prints `aws sts get-caller-identity`. Role ARNs are built from the repository secret `AWS_ACCOUNT_ID` (not hardcoded), and the job needs `permissions: id-token: write`. Note: GitHub's `sub` claim carries the numeric IDs of the owner and the repo (see arch §7), and the account id is read from the secret `AWS_ACCOUNT_ID`.
 *Done when:* both roles are assumed from the right context, the approval pause appears for `infra`, and assuming either role from another branch is denied.
 
-**T1.5 Bootstrap state location: DONE.** Migrate the bootstrap state to the bucket (arch §7) with `tofu init -migrate-state`. Note: the bootstrap state now lives in the state bucket under the key `bootstrap/terraform.tfstate`, with `use_lockfile`. The bucket name is not in the code: pass it with `-backend-config="bucket=<name>"` on every `tofu init` in `infra/bootstrap`. The backend of the `main` stack is configured in T4.1.
+**T1.5 Bootstrap state location: DONE.** Migrate the bootstrap state to the bucket (arch §7) with `tofu init -migrate-state`. Note: the bootstrap state now lives in the state bucket under the key `bootstrap/terraform.tfstate`, with `use_lockfile`. The bucket name is not in the code: it is passed on every `tofu init` (`docs/setup.md` §4). The backend of the `main` stack is configured in T4.1.
 *Done when:* the bootstrap stack initializes against the bucket and no `terraform.tfstate` remains in `infra/bootstrap`.
 
 ---
@@ -155,10 +157,10 @@ The cost decisions are in arch §1, §3 and §9.
 **T4.3 Compute: APPLIED, not done yet.** (arch §3 and §8: ECR, cluster, Spot service, execution role and task role, health check, log retention). The service exists with desired count 0.
 *Done when* (checked after T4.5)*:* the API starts on ECS and its health check passes.
 **T4.4 Ingress** (arch §3: Cloud Map, VPC Link, HTTP API routes). After T4.5.
-**T4.5 Storage and `status` queue** (arch §4: three buckets, raw CORS and lifecycle; arch §5.1 and §5.2 step 4: the `status` queue and its DLQ, without the alarm). The raw CORS starts with the local development origin only; T4.6 adds the CloudFront domain.
+**T4.5 Storage and `status` queue** (arch §4: three buckets, raw CORS and lifecycle; arch §5.1 and §5.2 step 4: the `status` queue and its DLQ, without the alarm). The raw CORS starts with the local development origin only; T4.6 adds the CloudFront domain. If it creates or changes variables, register them in `docs/setup.md`; also update its §1 and §4, which say that the API cannot start yet.
 *Done when* (checked after T4.4, which makes the API reachable)*:* against the real raw bucket, a POST signed by the backend succeeds, and S3 rejects a POST that omits or changes any `x-amz-meta-*` field (`docs/limits-and-abuse.md` §5).
-**T4.6 CDN** (arch §4: OAC, bucket policies, behaviors, Function, and the CloudFront domain in the raw CORS).
-**T4.7 Alerts** (arch §5.3: `alerts` SNS topic with `alert_email` variable, and the RDS CPU alarm of arch §3, which notifies it). **First step:** choose the alarm metric with the user: CPU usage or surplus credits.
+**T4.6 CDN** (arch §4: OAC, bucket policies, behaviors, Function, and the CloudFront domain in the raw CORS). If it creates or changes variables, register them in `docs/setup.md`.
+**T4.7 Alerts** (arch §5.3: `alerts` SNS topic with `alert_email` variable, and the RDS CPU alarm of arch §3, which notifies it). **First step:** choose the alarm metric with the user: CPU usage or surplus credits. Register `alert_email` in `docs/setup.md` and in `infra/main/terraform.tfvars.example`.
 *Done when (phase):* `tofu apply` works from the CI `infra` role with approval, and the deployed backend answers through CloudFront at `/api/...`.
 
 ---
@@ -168,10 +170,10 @@ The cost decisions are in arch §1, §3 and §9.
 * Spike 6, **before** building the worker: FFmpeg on Fargate Spot with a real 15-minute video. It must answer what `docs/worker-contract.md` §8 asks: conversion time and memory with 2 and 4 vCPU, real cost, output size, and whether acceptance test 5 works (stopping the task mid-conversion leads to a second attempt that ends `READY`). Its results set the final worker task size (§7) and confirm or change the conversion timeout (§3).
 * Verify the CloudWatch alarm → SNS email path.
 
-**T5.1 Dispatcher Lambda** (`docs/worker-contract.md` §2, and its role in §7; arch §5.2 step 2). Python, tests with pytest. Its asynchronous invocation has the `alerts` topic as OnFailure destination; there is no CloudWatch alarm for its failures.
-**T5.2 Worker** (`docs/worker-contract.md` §3 to §5, and its resources and role in §7; arch §5.2 step 3). FFmpeg container with the `base`, `test` and `final` Dockerfile stages of `AGENTS.md`, its ECR repository, the Fargate Spot task definition, the execution and task roles, and the worker security group.
+**T5.1 Dispatcher Lambda** (`docs/worker-contract.md` §2, and its role in §7; arch §5.2 step 2). Python, tests with pytest. Its asynchronous invocation has the `alerts` topic as OnFailure destination; there is no CloudWatch alarm for its failures. Register the variables of the dispatcher in `docs/setup.md`.
+**T5.2 Worker** (`docs/worker-contract.md` §3 to §5, and its resources and role in §7; arch §5.2 step 3). FFmpeg container with the `base`, `test` and `final` Dockerfile stages of `AGENTS.md`, its ECR repository, the Fargate Spot task definition, the execution and task roles, and the worker security group. Register the variables of the worker in `docs/setup.md`.
 *Done when:* `docker run --rm youtube-clone-worker-test` passes with a normal, a vertical, a silent, a too long and a corrupt file.
-**T5.3 `jobs` queue and DLQ alarms** (arch §5.1, §5.2 step 4, §5.3): `jobs` with its DLQ, and the alarms of both DLQs. T4.5 creates `status` and its DLQ.
+**T5.3 `jobs` queue and DLQ alarms** (arch §5.1, §5.2 step 4, §5.3): `jobs` with its DLQ, and the alarms of both DLQs. T4.5 creates `status` and its DLQ. If it creates or changes variables, register them in `docs/setup.md`.
 **T5.4 Dispatcher triggers** (arch §5.2 step 1): the S3 event notification on `raw/` and the EventBridge rule `rate(5 minutes)`, both targeting the dispatcher Lambda.
 *Done when (phase):* the acceptance tests of `docs/worker-contract.md` §8 pass on AWS.
 
@@ -179,8 +181,8 @@ The cost decisions are in arch §1, §3 and §9.
 
 ## Phase 6: Frontend: TODO
 Depends on `docs/frontend-spec.md` (D3).
-**T6.1 Skeleton.** React, TypeScript and Vite single-page app, plain CSS with CSS Modules (`docs/frontend-spec.md` §1). `.gitignore` already covers Vite (`dist/`, `*.local`, `coverage/`).
-**T6.2 Auth.** Firebase login and token attached to API calls. (User: add the CloudFront domain to Firebase authorized domains.)
+**T6.1 Skeleton.** React, TypeScript and Vite single-page app, plain CSS with CSS Modules (`docs/frontend-spec.md` §1). `.gitignore` already covers Vite (`dist/`, `*.local`, `coverage/`). Create `frontend/.env.example` and register `DEV_SITE_ORIGIN` and every `VITE_*` variable in it and in `docs/setup.md`.
+**T6.2 Auth.** Firebase login and token attached to API calls. (User: add the CloudFront domain to Firebase authorized domains.) Register the Firebase web configuration in `docs/setup.md` and `frontend/.env.example`, and add the authorized domain to the steps of `docs/setup.md`.
 **T6.3 Upload flow.** Request upload, POST to S3, show status updates.
 **T6.4 Library and player.** Video list, metadata editing, `/watch?v=<id>` with hls.js.
 *Done when:* the full flow works in the browser through CloudFront: log in, upload, wait for `READY`, play.
@@ -188,8 +190,8 @@ Depends on `docs/frontend-spec.md` (D3).
 ---
 
 ## Phase 7: CI/CD and hardening: TODO
-**T7.1 App deploy workflow** (build and push the API image, update ECS service, sync frontend, invalidate CloudFront; also build and push the worker image and update the dispatcher Lambda code; `app-deploy` role). The permissions for the worker image and the dispatcher code are decided in this task.
-**T7.2 Infra workflow** (plan on pull request, apply after approval; `infra` role and environment).
+**T7.1 App deploy workflow** (build and push the API image, update ECS service, sync frontend, invalidate CloudFront; also build and push the worker image and update the dispatcher Lambda code; `app-deploy` role). The permissions for the worker image and the dispatcher code are decided in this task. Register every GitHub secret or variable it needs in `docs/setup.md`.
+**T7.2 Infra workflow** (plan on pull request, apply after approval; `infra` role and environment). Register every GitHub secret or variable it needs in `docs/setup.md`, including how the workflow receives the values of `terraform.tfvars`, which are not in git.
 *Open:* the `infra` role trusts only the `infra` environment (arch §7), and that environment accepts only the `main` branch. A job running for a pull request cannot enter it, so it cannot assume the role as configured, and this task must first decide, with the user, how the plan runs on a pull request.
 **T7.3 Destroy test.** `tofu destroy` of `main` from a clean deployment.
 *Done when:* destroy completes without manual cleanup and the bootstrap stack is intact; repeat after major infra changes.
