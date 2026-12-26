@@ -12,9 +12,9 @@ A video sharing site built on AWS as a school portfolio project: users sign in w
 5. Status messages return to the backend through SQS. Everything is OpenTofu, deployed from GitHub Actions with OIDC, for about $25/month.
 
 ## Status
-* Done: bootstrap stack (state bucket, budget, OIDC and CI roles), the backend, data, API, worker and frontend specifications, and the backend (Phase 3), tested locally and not deployed yet.
-* In progress: the application infrastructure (Phase 4).
-* Next: the video pipeline, the frontend and CI/CD.
+* Done: bootstrap stack (state bucket, budget, OIDC and CI roles), the backend, data, API, worker and frontend specifications, and the backend (Phase 3), deployed on AWS behind CloudFront.
+* In progress: the application infrastructure (Phase 4). The alerts are still missing.
+* Not built yet: the video converter, the frontend and CI/CD.
 
 ## Run it yourself
 [Setup guide](docs/setup.md): requirements, accounts, steps and every value you need, to run it on your computer or deploy it to your own AWS account.

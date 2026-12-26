@@ -60,17 +60,22 @@ Everything runs in the region `us-east-1`. Two independent OpenTofu stacks:
   * **Bucket policies for `frontend-hosting` and `processed-videos`:** allow the service principal `cloudfront.amazonaws.com` to `s3:GetObject` on `bucket/*` **and** `s3:ListBucket` on the bucket, with condition `StringEquals AWS:SourceArn = <distribution ARN>`. `ListBucket` makes a missing object return **404** instead of 403. Create the policy after the Block Public Access resource (`depends_on`) to avoid conflicting concurrent updates.
 * **Amazon CloudFront (single distribution, OAC for both S3 origins):**
   * Origins use each bucket's **regional domain name** with OAC (`signing_behavior = always`, `sigv4`).
+  * Price class `PriceClass_100`, the cheapest one: edge locations of North America and Europe. Visitors from other regions are served too, with more latency.
+  * **HTTPS only:** the site and `/videos/*` redirect HTTP to HTTPS; `/api/*` rejects it with 403, because the request would already have sent its token unencrypted. The minimum TLS version is the one AWS fixes for the default `*.cloudfront.net` certificate (TLS 1.0); raising it needs a custom domain. Current browsers negotiate TLS 1.2 or 1.3.
+  * **Accepted risk: downloads have no spending cap.** The first 1 TB and 10 million requests of each month are free; after that, about $0.085 per GB in the United States and Europe. 1 TB is about 3,000 full views of a 15-minute video in 720p. The Budget only sends emails, with delay, and the API Gateway throttling does not cover the videos. The manual brake is to disable the distribution, which switches off the site and the videos.
   * **Default `(*)` → `frontend-hosting`:** cache policy `Managed-CachingOptimized`.
     * Video page is `/watch?v=<id>`.
     * A **CloudFront Function (viewer-request, `cloudfront-js-2.0`)** attached to this behavior only, with the rewrite rule of `docs/frontend-spec.md` §6: any path whose last segment has no file extension, `/` included, is rewritten to `/index.html`. Paths with a file extension are not rewritten. Do not set `default_root_object`; the function handles `/`.
+    * Response Headers Policy: HSTS (1 year, without subdomains), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, a minimal CSP (`frame-ancestors 'none'; base-uri 'self'; object-src 'none'`) and `Cross-Origin-Opener-Policy: same-origin-allow-popups`. The value `same-origin` would break the pop-up sign-in of `docs/frontend-spec.md` §3. T6.2 completes the CSP.
     * **No global Custom Error Responses** (403/404 → `index.html`), because they apply to the whole distribution and would mask real API and HLS errors.
   * **`/api/*` → API Gateway** (custom origin: the API's default endpoint, HTTPS only, TLS 1.2; viewer protocol HTTPS only; all HTTP methods allowed):
-    * Cache policy: `Managed-CachingDisabled`.
+    * Cache policy: `Managed-CachingDisabled`. With it, CloudFront does not cache the 404 and 5xx errors of the API either.
+    * No Response Headers Policy: the answers of the API pass unchanged.
     * Origin request policy: **`Managed-AllViewerExceptHostHeader`** (forwards `Authorization` without forwarding the viewer `Host`, which makes API Gateway return 403). API Gateway then sees its own host and the original `Authorization` header.
     * The `/api` prefix reaches the origin unchanged (hence Spring `context-path=/api`).
   * **`/videos/*` → `processed-videos`:**
     * Cache policy `Managed-CachingOptimized`.
-    * Response Headers Policy with CORS (`GET`/`HEAD`/`OPTIONS`, `origin_override = true`) allowing only the **local development origin** (`http://localhost:5173`). In production the site and the videos share the CloudFront domain, so `hls.js` requests are same-origin and need no CORS; requests from any other origin receive no CORS header.
+    * Response Headers Policy with HSTS, `nosniff` and CORS (`GET`/`HEAD`/`OPTIONS`, `origin_override = true`) allowing only the **local development origin** (`http://localhost:5173`). In production the site and the videos share the CloudFront domain, so `hls.js` requests are same-origin and need no CORS; requests from any other origin receive no CORS header.
 
 ## 5. Asynchronous Video Pipeline (Event-Driven)
 A dispatcher Lambda queues each accepted upload and starts an FFmpeg worker on Fargate Spot. Their behavior, message formats, output keys and permissions are in `docs/worker-contract.md`; this section lists the AWS resources and how they connect.
@@ -154,7 +159,8 @@ Video states, their allowed transitions and how they are enforced in SQL: `docs/
 | Public IPv4 | ~3.6 |
 | Cloud Map private DNS namespace (Route 53 hosted zone) | ~0.5 |
 | API Gateway HTTP API | usage-based: 1.00 per million requests, no fixed cost |
-| S3, CloudFront, logs, SQS, Lambda, ECR | ~2 |
+| CloudFront | usage-based: free up to 1 TB and 10 million requests a month, no fixed cost and no cap (section 4) |
+| S3, logs, SQS, Lambda, ECR | ~2 |
 | Worker (Fargate Spot, FFmpeg) | usage-based (the main variable), bounded by the 600 min/month brake of `docs/limits-and-abuse.md` §1; spike 6 measures the real cost |
 | **Total (excluding the worker)** | **~25** |
 

@@ -11,11 +11,11 @@ A video sharing site: a web page, an API (`backend/`), a PostgreSQL database and
 | Stack | Contains | How often |
 |---|---|---|
 | `infra/bootstrap` | The bucket that stores the OpenTofu state, a cost alert, and the roles that let GitHub Actions use your AWS account | Applied once, kept |
-| `infra/main` | The application: network, database, API, video storage | Applied on every change, can be destroyed |
+| `infra/main` | The application: network, database, API, video storage, public address of the site | Applied on every change, can be destroyed |
 
 The **state** is the file where OpenTofu remembers what it created. It can hold sensitive values, so it lives in a private bucket and never in git.
 
-**What works today:** the backend on your computer, the `bootstrap` stack, and the network, database, video buckets, status queue and API of `main`, with a public address. **What does not work yet:** there is no video conversion or web page. Section 6 lists what each of those will ask you for.
+**What works today:** the backend on your computer, the `bootstrap` stack, and the network, database, buckets, status queue and API of `main`, with one public address for the site, the API and the videos. **What does not work yet:** there is no video conversion or web page. Section 6 lists what each of those will ask you for.
 
 **Cost:** about $25 a month for the finished system (`docs/architecture.md` §9). Creating `infra/main` already starts the database, its largest fixed cost.
 
@@ -255,7 +255,28 @@ aws rds stop-db-instance --region us-east-1 --db-instance-identifier youtube-clo
 
 A stopped database still pays for its storage, and AWS starts it again after 7 days.
 
-**The deployment ends here for now.** The API is public, but there is no web page yet.
+### Step 10: Address of the site
+CloudFront serves the site, the API and the videos from one address. With the API switched on, from the root of the repository, in Bash:
+
+```bash
+SITE=$(tofu -chdir=infra/main output -raw site_url)
+echo "$SITE"
+curl -i "$SITE/api/actuator/health"
+```
+
+In PowerShell:
+
+```powershell
+$site = tofu -chdir=infra/main output -raw site_url
+$site
+curl.exe -i "$site/api/actuator/health"
+```
+
+It answers 200 with `UP`. The address itself answers 404, because there is no web page yet.
+
+Then allow sign-ins from your site: in the Firebase console, open Authentication, Settings, Authorized domains, and add the domain of that address, without `https://`. It ends in `.cloudfront.net`. If you destroy `infra/main` and create it again, the domain changes: add the new one and remove the old one.
+
+**The deployment ends here for now.**
 
 ### Remove everything
 `tofu destroy` in `infra/main` deletes the application **and all its data**, including the database and every video, and stops its costs. Nothing can be recovered, so first copy whatever you want to keep. The `bootstrap` stack is meant to stay.
@@ -331,8 +352,7 @@ These values do not exist in the code today. The task that creates each one move
 | `alert_email` | Receives failure alerts. You must confirm the subscription from the email | T4.7 |
 | Variables of the dispatcher and the worker (to be decided) | Video conversion | T5.1, T5.2 |
 | `VITE_*` (to be decided) | Firebase web configuration, public by design | T6.1, T6.2 |
-| `DEV_SITE_ORIGIN` | Only for frontend development: address of your deployed site | T6.1 |
-| CloudFront domain in the Firebase authorized domains | Allows sign-in from your site. It is a setting of the Firebase console, not a variable | T6.2 |
+| `DEV_SITE_ORIGIN` | Only for frontend development: address of your deployed site (output `site_url`, step 10) | T6.1 |
 | GitHub secrets or variables for deployments (to be decided) | CI/CD | T7.1, T7.2 |
 
 ## 7. Common problems
@@ -349,6 +369,7 @@ These values do not exist in the code today. The task that creates each one move
 | The bootstrap apply says that a resource already exists | Import it (step 5) |
 | The public address of the API answers 503 right after the apply that creates it | Normal during the first minutes, even with the API running. Wait and try again |
 | The public address of the API answers with a 5xx error that has no `code` | The API is off or still starting (step 9). After 60 days without requests, AWS also pauses the connection between API Gateway and the API: the first requests fail for a few minutes while it comes back |
+| The address of the site answers 404 | There is no `index.html` in the frontend bucket yet (step 10) |
 | The public address answers 429 `Too Many Requests` | The request limit shared by all visitors was reached (`docs/architecture.md` §3). Wait a few seconds |
 
 **Change a local port.** These examples use the next port. Do not commit the change to `backend/compose.yaml`.

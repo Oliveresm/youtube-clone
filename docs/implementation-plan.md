@@ -9,13 +9,13 @@ This file only orders the work. Rules are in `AGENTS.md`, design in `docs/archit
 | 1. Bootstrap stack | ✅ Done | 5 of 5 |
 | 2. Backend, data and frontend specs | ✅ Done | 7 of 7 |
 | 3. Backend | ✅ Done | 8 of 8 |
-| 4. Infrastructure | 🔄 In progress | 6 of 8 |
+| 4. Infrastructure | 🔄 In progress | 7 of 8 |
 | 5. Transcoding pipeline | ⬜ To do | 0 of 4 |
 | 6. Frontend | ⬜ To do | 0 of 4 |
 | 7. CI/CD and hardening | ⬜ To do | 0 of 4 |
 | 8. Social features | ⬜ To do | Not split into tasks yet |
 
-**Next task:** T4.6 CDN.
+**Next task:** T4.7 Alerts.
 
 **Marks:** ✅ done, 🔄 in progress, ⬜ to do. A box is checked only when it is finished and verified.
 
@@ -339,16 +339,25 @@ Ref: arch §4, §5.1 and §5.2 step 4.
 
 Note: verified after T4.4 with `spikes/upload-check`. S3 also rejected another key and an empty file, and the accepted file arrived with its size and metadata.
 
-### ⬜ T4.6 CDN
+### ✅ T4.6 CDN
 
-Ref: arch §4.
+Ref: arch §4, `docs/frontend-spec.md` §6, `docs/setup.md` §4 step 10.
 
-- [ ] `frontend-hosting` bucket
-- [ ] CloudFront distribution with OAC and its behaviors
-- [ ] Bucket policies
-- [ ] CloudFront Function
-- [ ] CloudFront domain added to the raw CORS
-- [ ] If it creates or changes variables, register them in `docs/setup.md`
+- [x] `frontend-hosting` bucket
+- [x] CloudFront distribution with OAC and its behaviors
+- [x] Bucket policies
+- [x] CloudFront Function
+- [x] HTTPS only and security headers
+- [x] CloudFront domain added to the raw CORS
+- [x] Site address and Firebase authorized domain in `docs/setup.md` (no new variables)
+- [x] **Done when**, through the CloudFront URL:
+  - [x] `/` and a route without a file extension return a temporary test page; a missing file returns 404, not HTML
+  - [x] `/api/*` returns 200 on health, and the API's own 401 and 404 JSON unchanged
+  - [x] `/api/*` receives `Authorization` and accepts methods other than GET
+  - [x] `/videos/*` returns a test file, and 404 for a missing one
+  - [x] HTTP never returns content, and the site sends its security headers
+  - [x] Reading either bucket directly returns 403
+  - [x] The raw bucket accepts the CloudFront origin and `http://localhost:5173`, and no other
 
 ### ⬜ T4.7 Alerts
 
@@ -362,7 +371,7 @@ Ref: arch §5.3 and §3 (RDS CPU alarm).
 ### Phase 4 done when
 
 - [ ] `tofu apply` works from the CI `infra` role with approval
-- [ ] The deployed backend answers through CloudFront at `/api/...`
+- [x] The deployed backend answers through CloudFront at `/api/...`
 
 ---
 
@@ -438,9 +447,9 @@ Depends on `docs/frontend-spec.md` (D3).
 
 - [ ] Firebase login
 - [ ] Token attached to API calls
-- [ ] **User:** add the CloudFront domain to the Firebase authorized domains
+- [x] **User:** add the CloudFront domain to the Firebase authorized domains (`docs/setup.md` §4 step 10)
+- [ ] Complete the CSP of the site (arch §4) and check that the Google sign-in still works
 - [ ] Register the Firebase web configuration in `docs/setup.md` and `frontend/.env.example`
-- [ ] Add the authorized domain to the steps of `docs/setup.md`
 
 ### ⬜ T6.3 Upload flow
 
