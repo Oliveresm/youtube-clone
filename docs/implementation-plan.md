@@ -147,7 +147,7 @@ The cost decisions are in arch §1, §3 and §9.
 **T4.0 Bootstrap: `iam:PassRole` of the `infra` role: DONE.** In `infra/bootstrap/ci_roles.tf`, remove `mediaconvert.amazonaws.com` from the `iam:PassedToService` values of the `iam:PassRole` statement, and confirm that `ecs-tasks.amazonaws.com` and `lambda.amazonaws.com` stay allowed (arch §7). The user runs `tofu plan` and `tofu apply`.
 *Done when:* the plan shows only an in-place update of the `infra` role's inline IAM policy, and after the apply that policy allows `iam:PassRole` only to `ecs-tasks.amazonaws.com` and `lambda.amazonaws.com`.
 
-**T4.1 Network and `main` backend** (arch §3; backend per arch §7). Configure the S3 backend of `infra/main` in the state bucket with the key `main/terraform.tfstate` and `use_lockfile`, with the bucket passed through `-backend-config` as in `infra/bootstrap`.
+**T4.1 Network and `main` backend: DONE.** (arch §3; backend per arch §7). Configure the S3 backend of `infra/main` in the state bucket with the key `main/terraform.tfstate` and `use_lockfile`, with the bucket passed through `-backend-config` as in `infra/bootstrap`. It includes the security groups of the VPC Link, the API and the database; the worker one belongs to T5.2.
 *Done when:* `tofu init` in `infra/main` initializes against the bucket, and `tofu plan` shows the network of arch §3.
 **T4.2 Data** (arch §3 database; generated password to SSM SecureString, arch §7).
 **T4.3 Compute** (arch §3 and §8: ECR, cluster, Spot service, execution role and task role, health check, log retention).

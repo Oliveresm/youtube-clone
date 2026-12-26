@@ -20,6 +20,7 @@ Everything runs in the region `us-east-1`. Two independent OpenTofu stacks:
 ## 3. Network & Compute Layer
 * **VPC & Subnets:**
   * Custom VPC with **public subnets only**, spanning **2 AZs** (required by the RDS subnet group and useful for future growth).
+  * VPC `10.0.0.0/16`; subnets `10.0.1.0/24` in `us-east-1a` and `10.0.2.0/24` in `us-east-1b`. Subnets do not auto-assign public IPv4 addresses; the ECS tasks request theirs.
   * Internet Gateway; no NAT Gateway.
 * **Compute (ECS Fargate Spot only):**
   * Capacity provider: `FARGATE_SPOT` only. The API service has desired count 1; the worker is a separate task (section 5.2). The provider must be associated with the cluster (`aws_ecs_cluster_capacity_providers`) and the service must reference it in its `capacity_provider_strategy`.
