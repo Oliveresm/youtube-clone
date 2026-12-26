@@ -50,10 +50,12 @@ Everything runs in the region `us-east-1`. Two independent OpenTofu stacks:
   * `skip_final_snapshot = true`, `deletion_protection = false`, `delete_automated_backups = true`, so `tofu destroy` needs no manual steps and leaves nothing billed. **Accepted risk:** destroying or replacing the instance deletes all its data and backups. Before applying, check that the plan does not replace it; if the data matters, take a manual snapshot first (it survives the destroy and is billed until deleted).
 
 ## 4. Storage, CDN, and Frontend Delivery
-* **S3 Buckets (all private, Block Public Access on, `force_destroy = true`):**
+* **S3 Buckets (all private, Block Public Access on, ACLs disabled, SSE-S3, `force_destroy = true`):**
+  * Every bucket policy denies non-TLS requests. In the two video buckets, incomplete multipart uploads are deleted after 1 day.
+  * **Accepted risk of `force_destroy`:** destroying or replacing a bucket deletes all its files. There is no versioning and no other copy, so check first that the plan does not do it by mistake.
   * `frontend-hosting`: the static files of the React + TypeScript + Vite single-page build (`docs/frontend-spec.md` §1).
   * `raw-videos`: Presigned POST uploads under `raw/{videoId}.mp4`, and the dispatcher's claims under `claims/{videoId}`. **CORS** allows `POST` only from the site origin: the CloudFront domain in production (taken from the distribution's domain name) and `http://localhost:5173` for local development. Lifecycle and event notifications: `docs/worker-contract.md` §7.
-  * `processed-videos`: HLS output and thumbnails, stored under the prefix **`videos/{videoId}/`** so the CloudFront path `/videos/*` maps 1:1 to the bucket keys.
+  * `processed-videos`: HLS output and thumbnails, which never expire, stored under the prefix **`videos/{videoId}/`** so the CloudFront path `/videos/*` maps 1:1 to the bucket keys.
   * **Bucket policies for `frontend-hosting` and `processed-videos`:** allow the service principal `cloudfront.amazonaws.com` to `s3:GetObject` on `bucket/*` **and** `s3:ListBucket` on the bucket, with condition `StringEquals AWS:SourceArn = <distribution ARN>`. `ListBucket` makes a missing object return **404** instead of 403. Create the policy after the Block Public Access resource (`depends_on`) to avoid conflicting concurrent updates.
 * **Amazon CloudFront (single distribution, OAC for both S3 origins):**
   * Origins use each bucket's **regional domain name** with OAC (`signing_behavior = always`, `sigv4`).
@@ -91,9 +93,9 @@ Two Standard queues, each with its own DLQ and DLQ alarm (5.2 step 4):
    * Image in its own ECR repository. ECS task definition for Fargate, started with `RunTask` on the `FARGATE_SPOT` capacity provider of the cluster. Task size and `stopTimeout`: `docs/worker-contract.md` §3 and §7.
    * Two roles: an execution role (ECR pull, CloudWatch Logs) and a task role with exactly the worker permissions of `docs/worker-contract.md` §7.
    * Network: public subnets with an auto-assigned public IPv4 (there is no NAT Gateway, so this is how it reaches ECR, S3 and SQS), and its own security group with no ingress rules and open egress.
-4. **SQS:**
+4. **SQS** (encryption: SSE-SQS, the SQS-owned key)**:**
    * `jobs`: `visibility_timeout_seconds = 300` (the worker renews it while it works), redrive to its DLQ with `maxReceiveCount = 3`.
-   * `status`: `visibility_timeout_seconds` greater than the consumer's processing time (e.g. 60), long polling (`receive_wait_time_seconds = 20`), redrive to its DLQ with `maxReceiveCount` ~5. No resource policy: only the dispatcher and worker roles can send to it, through their IAM policies.
+   * `status`: `visibility_timeout_seconds` greater than the consumer's processing time (e.g. 60), long polling (`receive_wait_time_seconds = 20`), redrive to its DLQ with `maxReceiveCount = 5`. The queue keeps messages 4 days and its DLQ 14, because their age counts from when they were first sent. No resource policy: only the dispatcher and worker roles can send to it, through their IAM policies.
    * A message moves to the DLQ when it would be received more times than `maxReceiveCount`. **CloudWatch Alarm** on each DLQ: `AWS/SQS` `ApproximateNumberOfMessagesVisible` > 0, period 60 s, `treat_missing_data = notBreaching`, action = the `alerts` topic.
 5. **Consumer (Spring Boot, reads `status`; SQS library: requirements §2):**
    * Standard SQS is at-least-once and unordered, so the consumer is **idempotent** and applies **monotonic transitions** (section 6).

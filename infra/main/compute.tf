@@ -3,8 +3,8 @@ locals {
   # Shared by the task definition and the service.
   api_container_name = "api"
 
-  # Resources of task T4.5, which must create them with these names. They are
-  # built here because the API needs them before they exist.
+  # Names of the resources of storage.tf and queues.tf, shared with the variables
+  # and permissions of the API.
   raw_bucket_name       = "youtube-clone-raw-videos-${var.aws_account_id}"
   processed_bucket_name = "youtube-clone-processed-videos-${var.aws_account_id}"
   status_queue_name     = "youtube-clone-status"

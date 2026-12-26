@@ -11,11 +11,11 @@ A video sharing site: a web page, an API (`backend/`), a PostgreSQL database and
 | Stack | Contains | How often |
 |---|---|---|
 | `infra/bootstrap` | The bucket that stores the OpenTofu state, a cost alert, and the roles that let GitHub Actions use your AWS account | Applied once, kept |
-| `infra/main` | The application: network, database, API | Applied on every change, can be destroyed |
+| `infra/main` | The application: network, database, API, video storage | Applied on every change, can be destroyed |
 
 The **state** is the file where OpenTofu remembers what it created. It can hold sensitive values, so it lives in a private bucket and never in git.
 
-**What works today:** the backend on your computer, the `bootstrap` stack, and the network, database and API service of `main`. **What does not work yet:** the API cannot start on AWS (task T4.5 is missing), and there is no public address, video conversion or web page. Section 6 lists what each of those will ask you for.
+**What works today:** the backend on your computer, the `bootstrap` stack, and the network, database, video buckets, status queue and API service of `main`. **What does not work yet:** the API can start on AWS but has no public address, and there is no video conversion or web page. Section 6 lists what each of those will ask you for.
 
 **Cost:** about $25 a month for the finished system (`docs/architecture.md` §9). Creating `infra/main` already starts the database, its largest fixed cost.
 
@@ -207,10 +207,37 @@ echo "$TAG"
 
 Write that tag in `api_image_tag` and apply `infra/main` again. A tag cannot be reused: every new image needs a new one.
 
-**The deployment ends here for now.** Leave the API switched off: it cannot start until task T4.5 creates its buckets and its queue.
+### Step 9: Switch the API on and off
+The API is created switched off and needs the image of step 8. The database must be running before the API starts. These commands are the same in Bash and PowerShell.
+
+Switch on. Skip the first command if the database is already running:
+
+```bash
+aws rds start-db-instance --region us-east-1 --db-instance-identifier youtube-clone
+aws rds wait db-instance-available --region us-east-1 --db-instance-identifier youtube-clone
+aws ecs update-service --region us-east-1 --cluster youtube-clone --service youtube-clone-api --desired-count 1
+```
+
+Read the logs (in Git Bash, run `export MSYS_NO_PATHCONV=1` first):
+
+```bash
+aws logs tail /ecs/youtube-clone-api --region us-east-1 --since 15m --follow
+```
+
+Switch off, the API first:
+
+```bash
+aws ecs update-service --region us-east-1 --cluster youtube-clone --service youtube-clone-api --desired-count 0
+aws ecs wait services-stable --region us-east-1 --cluster youtube-clone --services youtube-clone-api
+aws rds stop-db-instance --region us-east-1 --db-instance-identifier youtube-clone
+```
+
+A stopped database still pays for its storage, and AWS starts it again after 7 days.
+
+**The deployment ends here for now.** The API runs, but it has no public address until task T4.4.
 
 ### Remove everything
-`tofu destroy` in `infra/main` deletes the application **and all its data**, and stops its costs. The `bootstrap` stack is meant to stay.
+`tofu destroy` in `infra/main` deletes the application **and all its data**, including the database and every video, and stops its costs. Nothing can be recovered, so first copy whatever you want to keep. The `bootstrap` stack is meant to stay.
 
 ## 5. Values
 
