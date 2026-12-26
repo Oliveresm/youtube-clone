@@ -23,12 +23,14 @@ Everything runs in the region `us-east-1`. Two independent OpenTofu stacks:
   * VPC `10.0.0.0/16`; subnets `10.0.1.0/24` in `us-east-1a` and `10.0.2.0/24` in `us-east-1b`. Subnets do not auto-assign public IPv4 addresses; the ECS tasks request theirs.
   * Internet Gateway; no NAT Gateway.
 * **Compute (ECS Fargate Spot only):**
-  * Capacity provider: `FARGATE_SPOT` only. The API service has desired count 1; the worker is a separate task (section 5.2). The provider must be associated with the cluster (`aws_ecs_cluster_capacity_providers`) and the service must reference it in its `capacity_provider_strategy`.
+  * Capacity provider: `FARGATE_SPOT` only. The API service runs one task; the worker is a separate task (section 5.2). The provider must be associated with the cluster (`aws_ecs_cluster_capacity_providers`) and the service must reference it in its `capacity_provider_strategy`.
   * Task size: **0.5 vCPU / 1 GB RAM** (Spring Boot needs the 1 GB). CPU architecture of the API task and its image: **`X86_64`**.
-  * Public IPv4 auto-assigned (~$3.60/month per IP; a rolling deploy briefly uses two).
+  * Public IPv4 auto-assigned (~$3.60/month per IP, only while the task runs).
   * **Accepted trade-off:** a Spot interruption or lack of Spot capacity causes minutes of downtime. SQS buffers events meanwhile, so no state updates are lost.
   * *Security:* ECS SG denies all ingress except from the API Gateway VPC Link SG on the app port. Outbound open (ECR, Google JWKS, SQS, SSM).
-  * *Deploys:* `deployment_minimum_healthy_percent = 100`, `deployment_maximum_percent = 200`.
+  * *Deploys:* `deployment_minimum_healthy_percent = 0`, `deployment_maximum_percent = 100`, and Availability Zone rebalancing off. ECS stops the old task before it starts the new one, so two tasks are never paid at once. **Accepted trade-off:** every deploy causes a short downtime, and if the new version does not start, the old one is not left running: go back to the previous image tag.
+  * *On and off:* OpenTofu creates the service with desired count 0 and ignores later changes to it. It is switched on (1) and off (0) outside OpenTofu, together with RDS.
+  * *Image:* ECR repository `youtube-clone-backend`, with immutable tags. It keeps the last 5 images. The variable `api_image_tag` chooses the one to run.
   * *Health check:* ECS container health check (no ALB). The image must explicitly include `curl` (or `wget`), since slim Java images usually lack both. Command: `CMD-SHELL curl -f http://localhost:8080/api/actuator/health/liveness || exit 1`, with a `startPeriod` of 90 s for JVM startup (about 20 s measured locally with 0.5 CPU). Liveness does not check the database, so ECS does not restart a running API over and over while RDS is down. Starting the API does need the database (Flyway). Only `/actuator/health` and `/actuator/health/liveness` are public; no other actuator endpoint is exposed.
 * **Ingress (API Gateway HTTP API):**
   * Routes: `ANY /api/{proxy+}` **and** `ANY /api` (`{proxy+}` does not match the bare `/api`), both to the same integration.
@@ -97,7 +99,7 @@ Two Standard queues, each with its own DLQ and DLQ alarm (5.2 step 4):
    * Standard SQS is at-least-once and unordered, so the consumer is **idempotent** and applies **monotonic transitions** (section 6).
    * Unknown `videoId`: log, acknowledge and discard (never retry into the DLQ).
    * Before each receive it checks the database. While the database is down it does not read the queue, so an outage does not use up the attempts of good messages.
-6. **Cleanup job:** the backend `@Scheduled` job of `docs/limits-and-abuse.md` §4. Its updates are conditional, so two instances running during a rolling deploy are harmless.
+6. **Cleanup job:** the backend `@Scheduled` job of `docs/limits-and-abuse.md` §4. Its updates are conditional, so two instances briefly overlapping are harmless.
 
 ### 5.3 Alerts
 One SNS topic `alerts` in the `main` stack with an email subscription (variable `alert_email`, the admin's address; the subscription must be confirmed from the email). It is used by the two DLQ alarms, the RDS CPU credit alarm (section 3) and, directly, as the OnFailure destination of the dispatcher Lambda (section 5.2 step 2). Video owners get no email; they see failures in the application. The Budget does not use this topic (it has its own email notifications).
@@ -133,7 +135,7 @@ Video states, their allowed transitions and how they are enforced in SQL: `docs/
   | `PROCESSED_BUCKET` | Name of `processed-videos` | Environment |
   | `STATUS_QUEUE_URL` | URL of the `status` queue | Environment |
   | `FIREBASE_PROJECT_ID` | Firebase project ID (issuer and audience, below) | Environment |
-  | `ADMIN_FIREBASE_UIDS` | Admin Firebase UIDs, separated by commas | SSM parameter, `secrets` field |
+  | `ADMIN_FIREBASE_UIDS` | Admin Firebase UIDs, separated by commas | SSM parameter `/youtube-clone/admin-firebase-uids` (`String`: a UID is not a credential), `secrets` field |
 * **Database TLS:** RDS for PostgreSQL 15 and later rejects unencrypted connections by default (`rds.force_ssl = 1`). `sslmode=require` makes the driver refuse them too, instead of its default `prefer`. It encrypts but does not verify the server certificate; `verify-full` would need the RDS CA bundle in the API image. Accepted because the database is private and only the API can reach it. Locally `DB_URL` has no `sslmode`: the PostgreSQL container has no TLS.
 * ECS uses **two roles**:
   * **Execution role** (used by ECS to start the task): ECR pull, CloudWatch Logs, and `ssm:GetParameters` on the app parameters, because secrets declared in the task definition's `secrets` field are resolved at task start by this role, not by the task role.

@@ -138,6 +138,8 @@ Build modules incrementally; the user applies and verifies each one. Details are
 
 The cost decisions are in arch §1, §3 and §9.
 
+**Order:** T4.3, T4.5, T4.4, T4.6, T4.7. The API does not start without the names of the two video buckets and the URL of the `status` queue, so T4.5 creates them before the API is switched on for the first time. T4.3 already fixes their names, in `infra/main/compute.tf`.
+
 **Pending (from Phase 2):**
 * Choose the metric of the RDS CPU alarm (arch §3): decided in T4.7.
 * Decide whether to stop RDS in months without use (arch §9).
@@ -150,11 +152,12 @@ The cost decisions are in arch §1, §3 and §9.
 **T4.1 Network and `main` backend: DONE.** (arch §3; backend per arch §7). Configure the S3 backend of `infra/main` in the state bucket with the key `main/terraform.tfstate` and `use_lockfile`, with the bucket passed through `-backend-config` as in `infra/bootstrap`. It includes the security groups of the VPC Link, the API and the database; the worker one belongs to T5.2.
 *Done when:* `tofu init` in `infra/main` initializes against the bucket, and `tofu plan` shows the network of arch §3.
 **T4.2 Data: DONE.** (arch §3 database; generated password to SSM SecureString, arch §7).
-**T4.3 Compute** (arch §3 and §8: ECR, cluster, Spot service, execution role and task role, health check, log retention).
-**T4.4 Ingress** (arch §3: Cloud Map, VPC Link, HTTP API routes).
-**T4.5 Storage** (arch §4: three buckets, raw CORS and lifecycle).
-*Done when:* against the real raw bucket, a POST signed by the backend succeeds, and S3 rejects a POST that omits or changes any `x-amz-meta-*` field (`docs/limits-and-abuse.md` §5).
-**T4.6 CDN** (arch §4: OAC, bucket policies, behaviors, Function).
+**T4.3 Compute: APPLIED, not done yet.** (arch §3 and §8: ECR, cluster, Spot service, execution role and task role, health check, log retention). The service exists with desired count 0.
+*Done when* (checked after T4.5)*:* the API starts on ECS and its health check passes.
+**T4.4 Ingress** (arch §3: Cloud Map, VPC Link, HTTP API routes). After T4.5.
+**T4.5 Storage and `status` queue** (arch §4: three buckets, raw CORS and lifecycle; arch §5.1 and §5.2 step 4: the `status` queue and its DLQ, without the alarm). The raw CORS starts with the local development origin only; T4.6 adds the CloudFront domain.
+*Done when* (checked after T4.4, which makes the API reachable)*:* against the real raw bucket, a POST signed by the backend succeeds, and S3 rejects a POST that omits or changes any `x-amz-meta-*` field (`docs/limits-and-abuse.md` §5).
+**T4.6 CDN** (arch §4: OAC, bucket policies, behaviors, Function, and the CloudFront domain in the raw CORS).
 **T4.7 Alerts** (arch §5.3: `alerts` SNS topic with `alert_email` variable, and the RDS CPU alarm of arch §3, which notifies it). **First step:** choose the alarm metric with the user: CPU usage or surplus credits.
 *Done when (phase):* `tofu apply` works from the CI `infra` role with approval, and the deployed backend answers through CloudFront at `/api/...`.
 
@@ -168,7 +171,7 @@ The cost decisions are in arch §1, §3 and §9.
 **T5.1 Dispatcher Lambda** (`docs/worker-contract.md` §2, and its role in §7; arch §5.2 step 2). Python, tests with pytest. Its asynchronous invocation has the `alerts` topic as OnFailure destination; there is no CloudWatch alarm for its failures.
 **T5.2 Worker** (`docs/worker-contract.md` §3 to §5, and its resources and role in §7; arch §5.2 step 3). FFmpeg container with the `base`, `test` and `final` Dockerfile stages of `AGENTS.md`, its ECR repository, the Fargate Spot task definition, the execution and task roles, and the worker security group.
 *Done when:* `docker run --rm youtube-clone-worker-test` passes with a normal, a vertical, a silent, a too long and a corrupt file.
-**T5.3 SQS queues, DLQs and alarms** (arch §5.1, §5.2 step 4, §5.3): `jobs` and `status`, each with its DLQ and alarm.
+**T5.3 `jobs` queue and DLQ alarms** (arch §5.1, §5.2 step 4, §5.3): `jobs` with its DLQ, and the alarms of both DLQs. T4.5 creates `status` and its DLQ.
 **T5.4 Dispatcher triggers** (arch §5.2 step 1): the S3 event notification on `raw/` and the EventBridge rule `rate(5 minutes)`, both targeting the dispatcher Lambda.
 *Done when (phase):* the acceptance tests of `docs/worker-contract.md` §8 pass on AWS.
 
