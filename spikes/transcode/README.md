@@ -6,6 +6,35 @@ The commands are for PowerShell, from the root of the repository.
 
 ## Results
 
+### Test video
+
+1920×1080, H.264, 29.97 fps, 14 min 50 s, 906 MB (8.1 Mbit/s), with audio.
+
+**Limitation:** it is not an original 1080p recording. It is a 720p video enlarged to 1080p with light noise added. The worker decodes a real 1080p file, but its fine detail is not that of a camera, so other videos can take longer and produce larger files. It is also not a 60 fps video. The time limit of the worker must leave extra margin for this, not just cover the measured time.
+
+### Presets, on a local computer
+
+60 s of the test video, with 4 CPU threads of a laptop (i7-12650H) and FFmpeg 7.1.6, one container at a time. The time is the median of three rounds in different order. SSIM compares each quality with the original scaled to the same size (1 is identical).
+
+| Preset | Conversion | Range | 360p | 720p | Total | SSIM 360p | SSIM 720p | FFmpeg memory |
+|---|---|---|---|---|---|---|---|---|
+| `superfast` | 10.9 s | 9.6 to 13.4 s | 7.4 MB | 20.1 MB | 27.5 MB | 0.9672 | 0.9781 | 313 MiB |
+| `veryfast` | 15.3 s | 14.3 to 15.9 s | 5.3 MB | 12.8 MB | 18.0 MB | 0.9664 | 0.9770 | 337 MiB |
+| `faster` | 20.0 s | 19.6 to 24.5 s | 5.5 MB | 14.2 MB | 19.7 MB | 0.9714 | 0.9797 | 380 MiB |
+
+The laptop had other programs open, so use the times only to compare presets. They do not predict Fargate.
+
+**Decision:** keep `veryfast`. `superfast` is 28% faster, but its files are 52% larger with almost the same quality. `faster` takes 31% longer and its files are 9% larger, for a small gain in quality.
+
+### Time limit rule
+
+**Decision,** with the extra margin that the test video needs. It uses the slowest full conversion of the chosen task size:
+
+* 10 min or less: keep the current limit, twice the maximum duration of the video (30 min for a 15-minute video).
+* More than 10 min: three times the measured time.
+
+### Fargate Spot
+
 Pending.
 
 ## What it creates on AWS
@@ -51,7 +80,7 @@ Use that name for the saved plan: Git ignores `*.tfplan`.
 
 ## 3. Upload the image and the videos
 
-`media/video.mp4` is your own test video: 1080p, almost 15 min and never longer. Files in the bucket expire after a day, so run all the tests in one session.
+`media/video.mp4` is your own test video: 1080p, almost 15 min and never longer. An original recording with movement gives the most realistic times. Files in the bucket expire after a day, so run all the tests in one session.
 
 ```powershell
 $repo = tofu "-chdir=spikes/transcode/infra" output -raw repository_url
