@@ -97,7 +97,7 @@ Two Standard queues, each with its own DLQ and DLQ alarm (5.2 step 4):
    * Failure handling: the asynchronous invocation's **OnFailure destination is the `alerts` SNS topic** (section 5.3). When an invocation fails after its retries, Lambda publishes the event to the topic with the dispatcher's role, and the admin receives it by email. There is no CloudWatch alarm for dispatcher failures.
 3. **Worker** (FFmpeg container):
    * Behavior, validation and output: `docs/worker-contract.md` §3 to §5. It writes to `processed-videos` under `videos/{videoId}/`.
-   * Image in its own ECR repository. ECS task definition for Fargate, started with `RunTask` on the `FARGATE_SPOT` capacity provider of the cluster. Task size and `stopTimeout`: `docs/worker-contract.md` §3 and §7.
+   * Image in its own ECR repository. ECS task definition for Fargate, started with `RunTask` on the `FARGATE_SPOT` capacity provider of the cluster. Size: **4 vCPU / 8 GB RAM**, chosen in spike 6 because it takes 47% less time than 2 vCPU / 4 GB for almost the same cost. Disk and `stopTimeout`: `docs/worker-contract.md` §3 and §7.
    * Two roles: an execution role (ECR pull, CloudWatch Logs) and a task role with exactly the worker permissions of `docs/worker-contract.md` §7.
    * Network: public subnets with an auto-assigned public IPv4 (there is no NAT Gateway, so this is how it reaches ECR, S3 and SQS), and its own security group with no ingress rules and open egress.
 4. **SQS** (encryption: SSE-SQS, the SQS-owned key)**:**
@@ -165,10 +165,12 @@ Video states, their allowed transitions and how they are enforced in SQL: `docs/
 | CloudFront | usage-based: free up to 1 TB and 10 million requests a month, no fixed cost and no cap (section 4) |
 | Alerts (SNS email and CloudWatch alarms) | ~0.1 per alarm; free up to 10 alarms and 1,000 emails a month |
 | S3, logs, SQS, Lambda, ECR | ~2 |
-| Worker (Fargate Spot, FFmpeg) | usage-based (the main variable), bounded by the 600 min/month brake of `docs/limits-and-abuse.md` §1; spike 6 measures the real cost |
+| Worker (Fargate Spot, 4 vCPU / 8 GB, FFmpeg) | usage-based: ~0.007 per 15 min video, so ~0.30 a month at the 600 min brake of `docs/limits-and-abuse.md` §1. Admin videos are outside the brake: ~0.03 for one of 60 min (projected) |
 | **Total (excluding the worker)** | **~25** |
 
 RDS free tier eligibility depends on account age and the current AWS free tier terms; verify for your account.
+
+The worker cost is an estimate from the task times of spike 6 and the Spot prices of December 2026 (vCPU, memory and public IPv4), not from a bill. Each retry adds up to the cost of another conversion. Details: `spikes/transcode/README.md`.
 
 RDS CPU credits are not in the table: sustained CPU use above the baseline costs $0.075 per vCPU-hour, with no cap (section 3).
 

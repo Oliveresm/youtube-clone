@@ -10,12 +10,12 @@ This file only orders the work. Rules are in `AGENTS.md`, design in `docs/archit
 | 2. Backend, data and frontend specs | ✅ Done | 7 of 7 |
 | 3. Backend | ✅ Done | 8 of 8 |
 | 4. Infrastructure | ✅ Done | 8 of 8 |
-| 5. Transcoding pipeline | ⬜ To do | 0 of 4 |
+| 5. Transcoding pipeline | 🔄 In progress | 0 of 4 (spike 6 done) |
 | 6. Frontend | ⬜ To do | 0 of 4 |
 | 7. CI/CD and hardening | ⬜ To do | 0 of 4 |
 | 8. Social features | ⬜ To do | Not split into tasks yet |
 
-**Next task:** Spike 6 (Phase 5, "Pending"), before building the worker.
+**Next task:** T5.1 Dispatcher Lambda.
 
 **Marks:** ✅ done, 🔄 in progress, ⬜ to do. A box is checked only when it is finished and verified.
 
@@ -374,17 +374,20 @@ Ref: arch §5.3 and §3 (RDS CPU alarm), `docs/setup.md` §4 step 11. The DLQ al
 
 ---
 
-## ⬜ Phase 5: Transcoding pipeline
+## 🔄 Phase 5: Transcoding pipeline
 
-### Pending (from Phase 2)
+### ✅ Spike 6: FFmpeg on Fargate Spot (DONE)
 
-- [ ] Spike 6, **before** building the worker: FFmpeg on Fargate Spot with a real 15-minute video (`docs/worker-contract.md` §8). It must answer:
-  - [ ] Conversion time and memory with 2 and 4 vCPU
-  - [ ] Real cost
-  - [ ] Output size
-  - [ ] Whether acceptance test 5 works: stopping the task mid-conversion leads to a second attempt that ends `READY`
-- [ ] Use its results to set the final worker task size (`docs/worker-contract.md` §7)
-- [ ] Use its results to confirm or change the conversion timeout (`docs/worker-contract.md` §3)
+Results and limitations: `spikes/transcode/README.md`.
+
+- [x] Conversion time and memory with 2 and 4 vCPU
+- [x] Cost, estimated from the billed time
+- [x] Output size
+- [x] A task stopped mid-conversion leaves no output, and a second run started by hand finishes
+- [x] Final worker task size: 4 vCPU and 8 GB (`docs/worker-contract.md` §7)
+- [x] Conversion timeout confirmed: twice the maximum duration (`docs/worker-contract.md` §3)
+- [x] Projection for admin videos of 60 min and 5 GB
+- [x] **User:** temporary AWS resources deleted
 
 ### ⬜ T5.1 Dispatcher Lambda
 
@@ -425,6 +428,7 @@ Both target the dispatcher Lambda. Ref: arch §5.2 step 1.
 ### Phase 5 done when
 
 - [ ] The acceptance tests of `docs/worker-contract.md` §8 pass on AWS
+- [ ] Test 5 includes the retry through SQS, which spike 6 did not test
 
 ---
 

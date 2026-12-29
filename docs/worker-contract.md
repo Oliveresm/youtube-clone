@@ -72,8 +72,8 @@ For each job:
 
 Rules:
 * **Heartbeat.** The queue's visibility timeout is 5 min. The worker renews it every minute while it works.
-* **Spot interruption.** On `SIGTERM`, stop FFmpeg, make the message visible immediately and exit. `stopTimeout` is 120 s. The next attempt starts from zero.
-* **Conversion timeout.** Twice the job's `maxDurationSeconds`. Spike 6 confirms or changes this value.
+* **Spot interruption.** On `SIGTERM`, kill FFmpeg at once (`SIGKILL`), make the message visible immediately and exit. FFmpeg gets no time to close, because its output is discarded; in spike 6 it had not closed 10 s after a `SIGTERM`. `stopTimeout` is 120 s. The next attempt starts from zero.
+* **Conversion timeout.** Twice the job's `maxDurationSeconds`: 30 min, or 2 h for the admin. In spike 6 the slowest conversion of a 15 min video took 5.2 min. A 60 min admin video is projected at about 21 min.
 * **Lifetime.** After 2 h the worker takes no new jobs, and after 5 h the process exits no matter what, so a stuck worker cannot run up costs indefinitely.
 * **Clean up** local files after every job.
 
@@ -167,7 +167,7 @@ Messages can arrive repeated or out of order; the state rules in `data-model.md`
 | Queue `jobs` | Visibility 5 min, `maxReceiveCount` 3, DLQ with alarm |
 | Queue `status` | DLQ with alarm. Only the dispatcher and the worker can write, through their IAM roles |
 | Raw bucket | `raw/` and `claims/` expire after 7 days; events only for `raw/` |
-| Worker task | Fargate Spot, 4 vCPU and 8 GB to start; spike 6 decides the final size |
+| Worker task | Fargate Spot, 4 vCPU and 8 GB, with the 20 GiB of disk that Fargate includes. A 60 min and 5 GB admin video is projected to need about 8 GB of disk |
 | Schedule | EventBridge **rule** with `rate(5 minutes)`, not EventBridge Scheduler: a rule needs no extra role |
 
 Permissions, nothing else:
@@ -191,4 +191,4 @@ The worker opens files uploaded by strangers. It has no database access, no secr
 5. Stopping the task in the middle of a conversion leads to a second attempt that ends `READY`.
 6. A message that fails 3 times lands in the DLQ and the alert email arrives.
 
-**Spike 6 must answer,** with a real 15 min video: conversion time and memory with 2 and 4 vCPU, real cost, output size, and whether test 5 works.
+**Spike 6** measured conversion time, memory, cost and output size with a 15 min video, and projected the admin maximum. Results and limitations: `spikes/transcode/README.md`. It tested only part of test 5: a stopped conversion leaves no output, and a second run started by hand finishes. The retry through SQS is still to be verified, at the end of Phase 5.

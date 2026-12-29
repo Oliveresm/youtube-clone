@@ -35,7 +35,52 @@ The laptop had other programs open, so use the times only to compare presets. Th
 
 ### Fargate Spot
 
-Pending.
+Five tasks with `veryfast` and FFmpeg 7.1.6, one at a time, on 2026-12-29. The first converts the 30 s clip; the others use the test video.
+
+| Test | Size | Download | Conversion | Upload | Billed time | Estimated cost | FFmpeg memory | Result |
+|---|---|---|---|---|---|---|---|---|
+| `smoke` | 2 vCPU, 4 GB | 0.3 s | 10.6 s | 0.2 s | 32 s | $0.0006 | 269 MiB | Finished |
+| `full-2vcpu` | 2 vCPU, 4 GB | 3.0 s | 591.2 s (9.9 min) | 1.9 s | 635 s | $0.0063 | 299 MiB | Finished |
+| `full-4vcpu` | 4 vCPU, 8 GB | 2.9 s | 308.3 s (5.1 min) | 1.8 s | 335 s | $0.0061 | 343 MiB | Finished |
+| `retry`, first run | 4 vCPU, 8 GB | 15.9 s | Stopped after 139 s | None | 196 s | $0.0036 | Not measured | Exit code 143 |
+| `retry`, second run | 4 vCPU, 8 GB | 2.8 s | 313.6 s (5.2 min) | 1.9 s | 372 s | $0.0068 | 342 MiB | Finished |
+
+* **Cost:** calculated by `run.ps1` from the billed time and the prices at its top (vCPU, memory and public IPv4). It is not taken from the AWS bill and does not include S3 or ECR. Spot prices change.
+* **Billed time** includes the image download, 5 to 37 s, which explains most of the cost difference between the two full 4 vCPU runs.
+* **Memory:** the Python script used up to 124 MiB more.
+* **Output** of a full 4 vCPU run: 255 MB in 302 files, 28% of the original. 360p takes 74 MB (666 kbit/s) and 720p takes 181 MB (1,626 kbit/s), with audio.
+* **Playback:** the output of the second `retry` run was watched in the viewer and looks right.
+
+**Decision:** 4 vCPU and 8 GB. It converts in 47% less time than 2 vCPU for almost the same cost. Memory is not the reason: 8 GB is the minimum that Fargate allows with 4 vCPU.
+
+**Time limit:** the slowest full conversion with 4 vCPU took 5.2 min, less than 10, so the rule above keeps twice the maximum duration.
+
+### Interruption
+
+`stop-task` stopped the first `retry` run in the middle of the conversion. It had uploaded nothing, so there was no `master.m3u8`. The second run, started by hand, repeated the work from zero and finished.
+
+FFmpeg did not close within 10 s of receiving SIGTERM, and the script had to kill it. **Decision:** the final worker kills FFmpeg immediately, because the output of an interrupted conversion is discarded anyway.
+
+### Projection for admin videos
+
+Not measured. It scales the slowest values of the 4 vCPU runs to the admin maximum, 60 min and 5 GB (5,368,709,120 bytes in the backend), for a 1080p, 30 fps video.
+
+| | Projection | Limit | Fits |
+|---|---|---|---|
+| Conversion | About 21 min | 120 min (twice the maximum duration) | Yes, 5.7 times over |
+| Whole task, with download and upload | About 24 min | 5 h (maximum life of the worker) | Yes |
+| Disk | About 7.8 GB: 5.4 original, 1.0 output, 1.4 already in use when the task starts | 21.5 GB (the 20 GiB that Fargate includes) | Yes |
+| Cost | About $0.03 | None | |
+
+* If the output reached the maximum bitrate of both qualities for the whole video, it would take about 1.7 GB and the disk 8.5 GB. It still fits.
+* A 5 GB video of 60 min has about 12 Mbit/s, against 8.1 in the test, so decoding it takes somewhat longer. A 4K or 60 fps original also takes longer. The time limit has room for that, but how much longer was not measured.
+
+### Limitations
+
+* The test video is a 720p video enlarged to 1080p (see "Test video"). Original recordings can take longer and produce larger files.
+* There is one full run with 2 vCPU and two with 4 vCPU. Fargate also assigns different processors: the tasks ran on AMD and Intel models.
+* `stop-task` is not a real Spot interruption. It also sends SIGTERM, but AWS did not reclaim the capacity.
+* The retry through SQS was not tested, because the spike has no queue. Acceptance test 5 of `docs/worker-contract.md` §8 covers it at the end of Phase 5.
 
 ## What it creates on AWS
 
