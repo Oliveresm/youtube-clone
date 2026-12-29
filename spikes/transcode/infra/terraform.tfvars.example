@@ -1,0 +1,3 @@
+# Copy to terraform.tfvars (never committed) and replace the <...>: OpenTofu rejects
+# it if you leave it. Where to get the value: docs/setup.md section 5.
+aws_account_id = "<your-account-id>"

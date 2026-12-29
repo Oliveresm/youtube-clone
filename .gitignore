@@ -57,6 +57,9 @@ GoogleService-Info.plist
 post-data.json
 event-*.json
 msg*.json
+# Spike 6: videos de prueba y datos crudos de ECS (contienen el account ID)
+spikes/transcode/media/
+spikes/transcode/results/
 
 # =====================================================================
 # Backend: Java / Maven / Gradle

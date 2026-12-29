@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Spike 6 viewer</title>
+  <style>
+    body { font-family: sans-serif; max-width: 1280px; margin: 1rem auto; }
+    video { width: 100%; background: #000; }
+  </style>
+</head>
+<body>
+  <p>
+    Test <input id="name" value="retry"> <button id="load">Load</button>
+    Quality <select id="quality"></select>
+    <span id="status"></span>
+  </p>
+  <video id="video" controls></video>
+
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.min.js"
+    integrity="sha384-OYXwUsBNRex9vwWB4Qxhv5BJQXmysScivKT6Q/AC3xiCOcczxtUcVMrTZ4DbM7M2"
+    crossorigin="anonymous"></script>
+  <script>
+    const video = document.getElementById("video");
+    const quality = document.getElementById("quality");
+    const status = document.getElementById("status");
+    let hls;
+
+    function load() {
+      if (hls) hls.destroy();
+      status.textContent = "";
+      hls = new Hls();
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        quality.replaceChildren(...hls.levels.map((level, i) => new Option(`${level.width}x${level.height}`, i)));
+        hls.currentLevel = Number(quality.value);
+      });
+      hls.on(Hls.Events.LEVEL_SWITCHED, (_, data) => {
+        status.textContent = `Playing ${hls.levels[data.level].height}p`;
+      });
+      hls.on(Hls.Events.ERROR, (_, data) => { status.textContent = `Error: ${data.details}`; });
+      hls.loadSource(`results/${encodeURIComponent(document.getElementById("name").value)}/master.m3u8`);
+      hls.attachMedia(video);
+    }
+
+    quality.addEventListener("change", () => { hls.currentLevel = Number(quality.value); });
+    document.getElementById("load").addEventListener("click", load);
+    load();
+  </script>
+</body>
+</html>

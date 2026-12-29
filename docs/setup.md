@@ -388,6 +388,15 @@ node spikes/upload-check/server.mjs $api
 
 Open `http://localhost:5173`. Port `5173` must be free, because it is the only local address that the bucket accepts. Unless you are an administrator, each permission uses one of your 3 upload slots.
 
+### Conversion test (optional)
+`spikes/transcode` measures the conversion of a real video on AWS. It is a temporary stack that costs a few cents, needs step 7 of section 4 and is deleted at the end. Its steps are in `spikes/transcode/README.md`.
+
+Copy `spikes/transcode/infra/terraform.tfvars.example` to `spikes/transcode/infra/terraform.tfvars`, which is never committed, and fill it in:
+
+| Name | What it is for | Where you write it | Where you get it | Secret | Required |
+|---|---|---|---|---|---|
+| `aws_account_id` | The only account where the test can be applied; also part of its bucket name | `spikes/transcode/infra/terraform.tfvars` | Section 4, step 3 | No, but private | Only for this test |
+
 ## 6. Not available yet
 
 These values do not exist in the code today. The task that creates each one moves it to section 5. Names marked "to be decided" are chosen in that task.
