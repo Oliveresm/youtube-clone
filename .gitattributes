@@ -1,0 +1,7 @@
+# Text files always use LF, also on Windows. The zip of the dispatcher Lambda is built
+# from the local file, so CRLF would change its hash without any change in the code.
+* text=auto eol=lf
+
+# Windows needs CRLF in these.
+*.bat text eol=crlf
+*.cmd text eol=crlf

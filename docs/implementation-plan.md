@@ -433,7 +433,7 @@ T4.5 already created `status` and its DLQ. Ref: arch §5.1, §5.2 step 4 and §5
 - [ ] Alarm when the oldest message of `jobs` is more than 2 h old. **Mandatory before T5.4:** without it, a failed `RunTask` would warn nobody
 - [ ] If it creates or changes variables, register them in `docs/setup.md`
 - [ ] **Done when:**
-  - [ ] The plan only adds 5 resources (two queues and three alarms) and changes the retention of `status` in place
+  - [ ] The plan shows 5 to add (two queues and three alarms), 3 to change and 0 to destroy. The changes are the retention of `status` and the policies of the dispatcher and the worker, which depend on that queue and keep the same content
   - [ ] A worker started with the queue empty exits with code 0
   - [ ] A message received 3 times lands in the DLQ of `jobs`, and its email arrives
   - [ ] A message in the DLQ of `status` sends an email

@@ -380,6 +380,8 @@ Write that tag in `worker_image_tag` and apply `infra/main` again. The plan must
 ### Step 14: Test the queues and their alarms
 Three alarms warn you about videos that are not converted. This step sets each one off with a real message, and checks that the worker switches itself off. Keep the order, because every test needs the `jobs` queue empty. It costs about $0.001. The API and the database can be off.
 
+If you created `infra/main` before these queues and alarms existed, plan and apply it first. The plan must show 5 to add, 3 to change and 0 to destroy. The changes are the `status` queue, which now keeps messages 14 days, and the policies of the dispatcher and the worker: they appear because they depend on that queue, but their content does not change.
+
 In Bash (in Git Bash, run `export MSYS_NO_PATHCONV=1` first):
 
 ```bash
