@@ -1,6 +1,7 @@
 """A small S3 and SQS in memory, with only the operations of the worker. boto3 talks to it over HTTP, so the
 tests use the real clients and never call AWS. Run as a program, it is the S3 of compose.yaml."""
 
+import hashlib
 import json
 import re
 import threading
@@ -9,13 +10,19 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
+def etag(content):
+    return f'"{hashlib.md5(content).hexdigest()}"'
+
+
 class FakeAws:
     def __init__(self, port=0, host="127.0.0.1"):
         self.lock = threading.Lock()
         self.files = {}  # "bucket/key" -> (content, headers)
         self.queues = {"jobs": [], "status": []}
         self.calls = []  # (operation, detail), in order
+        self.uploaded = {}  # "bucket/key" -> the different contents it has had
         self.fail = set()  # operations that answer 500
+        self.before = lambda operation, detail: None  # lets a test act in the middle
         self.server = ThreadingHTTPServer((host, port), self.handler())
         self.server.daemon_threads = True
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
@@ -88,6 +95,7 @@ class FakeAws:
 
             def record(self, operation, detail):
                 """True if the operation must fail."""
+                fake.before(operation, detail)
                 fake.calls.append((operation, detail))
                 if operation in fake.fail:
                     self.answer(500)
@@ -108,7 +116,8 @@ class FakeAws:
                 if not self.record("PutObject", path):
                     headers = {n: self.headers[n] for n in ("Content-Type", "Cache-Control") if self.headers[n]}
                     fake.files[path] = (content, headers)
-                    self.answer(200, headers={"ETag": '"1"'})
+                    fake.uploaded.setdefault(path, set()).add(content)
+                    self.answer(200, headers={"ETag": etag(content)})
 
             def do_HEAD(self):
                 self.read("HeadObject")
@@ -124,7 +133,11 @@ class FakeAws:
                     self.answer(404)
                     return
                 content, headers = fake.files[path]
-                headers = {**headers, "ETag": '"1"', "Last-Modified": "Wed, 30 Dec 2026 00:00:00 GMT"}
+                expected = self.headers.get("If-Match")
+                if expected and expected != etag(content):
+                    self.answer(412)
+                    return
+                headers = {**headers, "ETag": etag(content), "Last-Modified": "Wed, 30 Dec 2026 00:00:00 GMT"}
                 wanted = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
                 if wanted:
                     first, last = int(wanted[1]), min(int(wanted[2] or len(content)), len(content) - 1)

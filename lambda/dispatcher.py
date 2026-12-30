@@ -1,7 +1,8 @@
 """Accepts uploaded videos and starts the worker that converts them (docs/worker-contract.md section 2).
 
 It has two triggers: the S3 event of a new file, and a schedule that retries what could not be started.
-It never runs twice at the same time (reserved concurrency 1), which is what keeps a single worker.
+It normally keeps a single worker. Two runs at the same time can start one each, which is safe: every job is tied
+to the exact file that was accepted, and a worker without jobs exits.
 """
 
 import json
@@ -86,6 +87,8 @@ def accept_upload(settings: Settings, record: dict) -> bool:
     bucket = record["bucket"]["name"]
     key = unquote_plus(record["object"]["key"])
     sequencer = record["object"]["sequencer"]
+    # Of the event and not of head_object, which could already see another file. S3 sends it without quotes
+    etag = record["object"]["eTag"].strip('"')
 
     match = RAW_KEY.fullmatch(key)
     if match is None:
@@ -109,7 +112,7 @@ def accept_upload(settings: Settings, record: dict) -> bool:
 
     # In this order, no video is converted without the backend having counted it
     send(settings.status_queue_url, {"type": "PROCESSING_STARTED", "videoId": video_id})
-    send(settings.jobs_queue_url, {"videoId": video_id, "maxDurationSeconds": max_duration})
+    send(settings.jobs_queue_url, {"videoId": video_id, "maxDurationSeconds": max_duration, "etag": etag})
     log.info("Video %s queued", video_id)
     return True
 
@@ -192,7 +195,7 @@ def run_worker(settings: Settings) -> None:
         return
     log.info("Worker started: %s", answer["tasks"][0]["taskArn"])
 
-    # ECS can take a moment to list a new task. Until it does, the next run could start another one
+    # ECS can take a moment to list a new task. Until it does, a later run could start another one
     limit = time.monotonic() + VISIBLE_TIMEOUT_SECONDS
     while not worker_exists(settings):
         if time.monotonic() >= limit:

@@ -35,7 +35,7 @@ It has two triggers.
 1. Check the key and read the object's metadata. Log it and stop if the key is not `raw/{videoId}.mp4`, if either signed field is missing or not valid, or if `upload-deadline` is already past (compared with the current time, not the event's). The backend always signs both fields, so that file is not a valid upload.
 2. Claim the video: write `claims/{videoId}` in the raw bucket with `If-None-Match: *`. The content is the `sequencer` of the S3 event.
 3. If S3 answers 412, a claim already exists. Same `sequencer`: Lambda is retrying this event, so continue. Different one: the file was uploaded again, so stop.
-4. Send `PROCESSING_STARTED` to the `status` queue, then the job message, then start a worker if needed. In this order, no video is converted without the backend having counted it.
+4. Send `PROCESSING_STARTED` to the `status` queue, then the job message with the `eTag` of the event, then start a worker if needed. In this order, no video is converted without the backend having counted it.
 
 `PROCESSING_STARTED` means the upload was accepted, even if the job still has to wait its turn. A video that stays `UPLOADING` past its deadline was therefore never accepted and never cost anything.
 
@@ -47,16 +47,21 @@ It has two triggers.
 
 **Any other failure** (configuration, S3, SQS or the code) ends with an error: Lambda retries it twice and then reports it to the `alerts` topic.
 
-Only one worker runs at a time. This keeps the account within its Fargate Spot vCPU quota and bounds the cost. Two rules guarantee it:
-* The function has a reserved concurrency of 1, so two events are never handled at once. The others wait up to 6 h in Lambda's own queue.
-* It waits until ECS shows the new task, so the next run does not start another one.
+**Normally there is one worker.** The check with `ListTasks` and the wait for the new task avoid most extra workers, but two uploads at almost the same time can start more than one. This is accepted:
+* Each run of the dispatcher starts one task at most, so there are never more tasks than events.
+* SQS gives each job message to one worker. A worker without jobs exits after 20 s and costs about $0.001.
+* If the Fargate Spot vCPU quota does not allow another worker, the job waits in the queue. While several workers run, an interrupted API task may have to wait for free quota.
 
-A worker that is shutting down (120 s at most) can overlap with a new one, but it no longer converts.
+The function has no reserved concurrency, so it works in accounts with the minimum Lambda quota of 10.
+
+**Two workers with the same video.** S3 and Lambda can deliver the same event twice, and then the video has two job messages. If two workers convert it at once, both write the same files, because the `etag` ties both jobs to the same content. The only cost is the repeated conversion.
 
 Job message:
 ```json
-{ "videoId": "7d0f6a52-6f0c-4c57-9d39-2f1f0c1f7a11", "maxDurationSeconds": 900 }
+{ "videoId": "7d0f6a52-6f0c-4c57-9d39-2f1f0c1f7a11", "maxDurationSeconds": 900, "etag": "0123456789abcdef0123456789abcdef" }
 ```
+
+`etag` identifies the content that was accepted. It comes from the S3 event, not from a later read of the object, and is sent without quotes. A job without a valid `etag` is a malformed message (section 3).
 
 ### Signed metadata
 The backend adds these fields to the presigned POST, and its policy requires their exact values:
@@ -72,7 +77,7 @@ A container with FFmpeg. It processes one job at a time and exits when a 20 s lo
 
 For each job:
 1. If `videos/{videoId}/master.m3u8` already exists, an earlier attempt finished: skip to step 6.
-2. Download the file and validate it with ffprobe (section 4).
+2. Download the file, only if it is still the accepted one (section 4), and validate it with ffprobe.
 3. Convert it, read its real duration from the new 360p playlist and create the thumbnail (section 5).
 4. Upload the segments, then both playlists and the thumbnail.
 5. Upload `master.m3u8` **last**. Its presence means the output is complete.
@@ -89,6 +94,7 @@ Rules:
 
 | Problem | Action |
 |---|---|
+| The file was replaced after it was accepted (section 4) | Send `TRANSCODE_ERROR` with `INVALID_VIDEO`, delete the message. No retry |
 | ffprobe rejects the file or takes more than 60 s | Send `TRANSCODE_ERROR`, delete the message. No retry |
 | FFmpeg fails, exceeds the timeout or 6 GiB of memory, or leaves an incomplete output | Send `TRANSCODE_ERROR`, delete the message. No retry: the same file would fail again |
 | Spot interruption, crash, S3 or SQS error, malformed job message | Leave the message in the queue and exit. SQS retries, up to 3 attempts, then DLQ and alarm |
@@ -101,6 +107,7 @@ When a message reaches the DLQ nobody notifies the backend. Its cleanup job mark
 
 ## 4. Validation
 
+* The file must be the one that was accepted. Its owner can replace it while the upload permission is valid (15 min), and a published video must never change after its review. Every request of the download, one per 16 MiB part, carries `If-Match` with the `etag` of the job, so a replacement in the middle is also detected. `download_file` of `boto3` is not used because it does not accept that value. Uploading the same file again changes nothing: its `etag` is the same.
 * Read the file only as MP4 and only from local disk (`-f mov -protocol_whitelist file`). Otherwise a playlist disguised as a video could make FFmpeg request other addresses.
 * It must have a video stream. The cover image of an audio file does not count. Audio is optional.
 * The declared duration, which ffprobe reads from the file, must be greater than 0 and must not exceed `maxDurationSeconds` (1 s of tolerance). FFmpeg also receives `-t maxDurationSeconds`, in case the file declares a false duration.
@@ -171,14 +178,14 @@ Sent to the `status` queue, which the backend consumes. The dispatcher sends `PR
 
 `reason` is `TOO_LONG`, `INVALID_VIDEO` or `TRANSCODE_FAILED`, and becomes `videos.failure_reason`. FFmpeg's own output goes only to the logs, at most 4,000 bytes per run.
 
-Messages can arrive repeated or out of order; the state rules in `data-model.md` §4 handle both. If `TRANSCODE_COMPLETE` arrives for a deleted or rejected video, the backend deletes its converted files again.
+Messages can arrive repeated or out of order; the state rules in `data-model.md` §4 handle both. If `TRANSCODE_ERROR` arrives before the `TRANSCODE_COMPLETE` of another worker with the same video, the video goes from `FAILED` to `READY` and still needs the approval of the admin. If `TRANSCODE_COMPLETE` arrives for a deleted or rejected video, the backend deletes its converted files again.
 
 ## 7. AWS resources
 
 | Resource | Configuration |
 |---|---|
 | Queue `jobs` | Visibility 5 min, `maxReceiveCount` 3, DLQ with alarm. Keeps messages 1 day: after 24 h the backend has already marked the video `STUCK`. Alarm when the oldest message is more than 2 h old, which covers a worker that cannot start or dies before reading the queue |
-| Dispatcher | Python 3.13, 256 MB, 60 s, reserved concurrency 1 |
+| Dispatcher | Python 3.13, 256 MB, 60 s, no reserved concurrency |
 | Queue `status` | DLQ with alarm. Only the dispatcher and the worker can write, through their IAM roles |
 | Raw bucket | `raw/` and `claims/` expire after 7 days; events only for `raw/` |
 | Worker task | Fargate Spot, 4 vCPU and 8 GB, with the 20 GiB of disk that Fargate includes. A 60 min and 5 GB admin video is projected to need about 8 GB of disk |

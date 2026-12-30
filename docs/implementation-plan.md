@@ -15,7 +15,7 @@ This file only orders the work. Rules are in `AGENTS.md`, design in `docs/archit
 | 7. CI/CD and hardening | ⬜ To do | 0 of 4 |
 | 8. Social features | ⬜ To do | Not split into tasks yet |
 
-**Next task:** apply T5.1 and T5.2 together, when AWS approves the Lambda concurrency quota. Then T5.3.
+**Next task:** apply T5.1 and T5.2 together. Then T5.3.
 
 **Marks:** ✅ done, 🔄 in progress, ⬜ to do. A box is checked only when it is finished and verified.
 
@@ -393,15 +393,15 @@ Results and limitations: `spikes/transcode/README.md`.
 
 Python, tests with pytest. It is applied together with T5.2. Ref: `docs/worker-contract.md` §2 and §7 (role), arch §5.2 step 2.
 
-- [ ] Dispatcher code and tests
+- [x] Dispatcher code and tests
 - [ ] Lambda function, without triggers until T5.4
 - [ ] Dispatcher role
 - [ ] `alerts` topic as OnFailure destination of the asynchronous invocation; no CloudWatch alarm for its failures
-- [ ] Register the variables of the dispatcher in `docs/setup.md`
+- [x] Register the variables of the dispatcher in `docs/setup.md`
 - [ ] **Done when:**
-  - [ ] The tests of `lambda/` pass
+  - [x] The tests of `lambda/` pass
   - [ ] The plan only adds 15 resources: 5 of this task (log group, role, its policy, function and OnFailure configuration) and 10 of T5.2
-  - [ ] On AWS, the reserved concurrency is 1, and the OnFailure destination and the permissions are the expected ones
+  - [ ] On AWS, there is no reserved concurrency, and the OnFailure destination and the permissions are the expected ones
   - [ ] An asynchronous invocation that fails sends an email (`docs/setup.md` §4 step 12)
 
 ### 🔄 T5.2 Worker
@@ -419,6 +419,7 @@ FFmpeg container. Ref: `docs/worker-contract.md` §3 to §5 and §7 (resources a
 - [ ] **Done when:**
   - [x] `docker run --rm youtube-clone-worker-test` passes with a normal, a vertical, a silent, a too long and a corrupt file
   - [x] A file that declares more duration than it has is published with its real duration
+  - [x] A file replaced before or during the download is rejected, and two workers with the same video write the same files
   - [x] The complete local test passes, with an interruption and its retry (`AGENTS.md`, "Build and test")
   - [ ] The resources exist on AWS, with an image of the worker in `worker_image_tag`
 

@@ -52,7 +52,7 @@ The application is a video streaming platform using adaptive bitrate streaming (
 
 ### 4.1 Cost Control
 * An AWS Budget with email alerts is active from day one and survives app destroys (arch §2).
-* Fargate Spot only. The API service runs a single task; brief downtime on Spot interruption is accepted and SQS prevents event loss. The video worker is a separate task, at most one at a time (`docs/worker-contract.md` §2).
+* Fargate Spot only. The API service runs a single task; brief downtime on Spot interruption is accepted and SQS prevents event loss. The video worker is a separate task, normally one at a time (`docs/worker-contract.md` §2).
 
 ### 4.2 Infrastructure Lifecycle
 * The `main` stack must be fully destroyable with `tofu destroy` and no manual cleanup (buckets and ECR forced to empty, RDS without final snapshot or deletion protection; arch §3, §4).

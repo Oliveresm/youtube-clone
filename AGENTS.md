@@ -72,7 +72,7 @@ spikes/             validated experiments, reference only: do not modify
 The architecture document has the full list and rationale. The ones that most often get "improved" by mistake:
 
 * Public subnets only. **No NAT Gateway, no ALB.**
-* Fargate **Spot only**, single task for the API service. The worker is a separate task started with `RunTask`, at most one at a time.
+* Fargate **Spot only**, single task for the API service. The worker is a separate task started with `RunTask`, normally one at a time (`docs/worker-contract.md` §2).
 * **Presigned POST** (not PUT), signed manually with SigV4.
 * SSM Parameter Store, **not** Secrets Manager.
 * **No global CloudFront custom error responses.**

@@ -29,6 +29,7 @@ OTHER_VIDEO = "0b8a6f0e-1111-4222-8333-944445555666"
 BUCKET = "raw-bucket"
 NOW = 1_800_000_000
 JOBS = "https://sqs.us-east-1.amazonaws.com/000000000000/jobs"
+ETAG = "0123456789abcdef0123456789abcdef"
 STATUS = "https://sqs.us-east-1.amazonaws.com/000000000000/status"
 TASK = "arn:aws:ecs:us-east-1:000000000000:task/cluster/1"
 SCHEDULE = {"source": "aws.events", "detail-type": "Scheduled Event"}
@@ -91,7 +92,7 @@ class Aws:
         self._message(STATUS, {"type": "PROCESSING_STARTED", "videoId": video})
 
     def job(self, video=VIDEO, max_duration=900):
-        self._message(JOBS, {"videoId": video, "maxDurationSeconds": max_duration})
+        self._message(JOBS, {"videoId": video, "maxDurationSeconds": max_duration, "etag": ETAG})
 
     def _message(self, queue, body):
         self.sqs.add_response("send_message", {}, {"QueueUrl": queue, "MessageBody": json.dumps(body)})
@@ -158,8 +159,9 @@ def aws():
         stub.deactivate()
 
 
-def upload(key=f"raw/{VIDEO}.mp4", sequencer="A1"):
-    return {"Records": [{"s3": {"bucket": {"name": BUCKET}, "object": {"key": key, "sequencer": sequencer}}}]}
+def upload(key=f"raw/{VIDEO}.mp4", sequencer="A1", etag=ETAG):
+    file = {"key": key, "sequencer": sequencer, "eTag": etag}
+    return {"Records": [{"s3": {"bucket": {"name": BUCKET}, "object": file}}]}
 
 
 def errors(caplog):
@@ -208,6 +210,37 @@ def test_two_uploads_start_one_worker(aws, caplog):
     dispatcher.handler(upload(f"raw/{OTHER_VIDEO}.mp4", "B2"), None)
     aws.done()
     assert errors(caplog) == []
+
+
+def test_two_uploads_at_once_can_start_one_worker_each(aws, caplog):
+    """Accepted: neither run sees the task of the other. Each one starts one at most."""
+    aws.accepted()
+    aws.tasks()
+    aws.run()
+    aws.tasks(TASK)
+    aws.accepted(OTHER_VIDEO, "B2")
+    aws.tasks()
+    aws.run()
+    aws.tasks(TASK, TASK + "2")
+    dispatcher.handler(upload(), None)
+    dispatcher.handler(upload(f"raw/{OTHER_VIDEO}.mp4", "B2"), None)
+    aws.done()
+    assert errors(caplog) == []
+
+
+def test_etag_with_quotes_is_sent_without_them(aws):
+    aws.accepted()
+    aws.tasks(TASK)
+    dispatcher.handler(upload(etag=f'"{ETAG}"'), None)
+    aws.done()
+
+
+def test_event_without_etag_fails_before_accepting_the_video(aws):
+    event = upload()
+    del event["Records"][0]["s3"]["object"]["eTag"]
+    with pytest.raises(KeyError, match="eTag"):
+        dispatcher.handler(event, None)
+    aws.done()
 
 
 def test_waits_until_ecs_lists_the_new_task(aws, clock):

@@ -1,5 +1,6 @@
 """Puts jobs in the local services of compose.yaml and checks what the worker left there."""
 
+import hashlib
 import json
 import os
 import sys
@@ -18,6 +19,7 @@ VIDEOS = {
     "cut": "00000000-0000-4000-8000-000000000004",
     "corrupt": "00000000-0000-4000-8000-000000000005",
     "too_long": "00000000-0000-4000-8000-000000000006",
+    "replaced": "00000000-0000-4000-8000-000000000008",
 }
 LONG = "00000000-0000-4000-8000-000000000007"
 
@@ -28,8 +30,11 @@ jobs, status = os.environ["JOBS_QUEUE_URL"], os.environ["STATUS_QUEUE_URL"]
 
 
 def add(path, video_id, max_seconds=900):
-    s3.put_object(Bucket=os.environ["RAW_BUCKET"], Key=f"raw/{video_id}.mp4", Body=path.read_bytes())
-    sqs.send_message(QueueUrl=jobs, MessageBody=json.dumps({"videoId": video_id, "maxDurationSeconds": max_seconds}))
+    content = path.read_bytes()
+    s3.put_object(Bucket=os.environ["RAW_BUCKET"], Key=f"raw/{video_id}.mp4", Body=content)
+    # The same message as the dispatcher
+    job = {"videoId": video_id, "maxDurationSeconds": max_seconds, "etag": hashlib.md5(content).hexdigest()}
+    sqs.send_message(QueueUrl=jobs, MessageBody=json.dumps(job))
 
 
 def load():
@@ -42,6 +47,9 @@ def load():
     corrupt.write_bytes(os.urandom(100_000))
     add(corrupt, VIDEOS["corrupt"])
     add(folder / "normal.mp4", VIDEOS["too_long"], max_seconds=5)
+    add(folder / "normal.mp4", VIDEOS["replaced"])
+    other = (folder / "silent.mp4").read_bytes()
+    s3.put_object(Bucket=os.environ["RAW_BUCKET"], Key=f"raw/{VIDEOS['replaced']}.mp4", Body=other)
 
 
 def load_long():
@@ -82,6 +90,7 @@ def verify():
         VIDEOS["normal"]: complete, VIDEOS["vertical"]: complete, VIDEOS["silent"]: complete, VIDEOS["cut"]: cut,
         VIDEOS["corrupt"]: {"type": "TRANSCODE_ERROR", "reason": "INVALID_VIDEO"},
         VIDEOS["too_long"]: {"type": "TRANSCODE_ERROR", "reason": "TOO_LONG"},
+        VIDEOS["replaced"]: {"type": "TRANSCODE_ERROR", "reason": "INVALID_VIDEO"},
     }, found
     published = {name for name, video_id in VIDEOS.items() if is_published(video_id)}
     assert published == {"normal", "vertical", "silent", "cut"}, published

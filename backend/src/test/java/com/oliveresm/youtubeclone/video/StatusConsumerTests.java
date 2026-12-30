@@ -119,6 +119,27 @@ class StatusConsumerTests extends VideoTestBase {
         verify(files, never()).deleteAll(any());
     }
 
+    /** Two workers can have the same video, and one of them can find that its file was replaced. */
+    @Test
+    void aVideoThatCompletesAfterAnErrorStillNeedsApproval() throws Exception {
+        UUID id = reserved(OWNER);
+        queue.send(error(id, "INVALID_VIDEO"));
+        waitForStatus(id, "FAILED");
+        String approve = "{\"status\": \"APPROVED\"}";
+        String path = "/admin/videos/" + id + "/moderation";
+        // It cannot be approved in advance
+        assertThat(send("PUT", path, token(ADMIN), approve).statusCode()).isEqualTo(409);
+
+        queue.send(complete(id, 612));
+        waitForStatus(id, "READY");
+        waitUntilEmpty(queue);
+
+        assertThat(column(id, "moderation_status")).isEqualTo("PENDING");
+        assertThat(publicVideos()).isEmpty();
+        assertThat(send("PUT", path, token(ADMIN), approve).statusCode()).isEqualTo(200);
+        assertThat(publicVideos()).containsExactly(id.toString());
+    }
+
     @Test
     void unknownFieldsAreAccepted() {
         UUID id = reserved(OWNER);

@@ -22,7 +22,7 @@ from pathlib import Path
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 LONG_POLL_SECONDS = 20
 VISIBILITY_SECONDS = 5 * 60
@@ -49,7 +49,9 @@ SOURCE = WORK / "source.mp4"
 OUTPUT = WORK / "output"
 QUALITIES = ("360p", "720p")
 
-UPLOAD_THREADS = 8
+TRANSFER_THREADS = 8
+PART_BYTES = 16 * 1024**2
+PART_ATTEMPTS = 5
 CONTENT_TYPES = {
     ".m3u8": "application/vnd.apple.mpegurl",
     ".ts": "video/mp2t",
@@ -57,6 +59,8 @@ CONTENT_TYPES = {
 }
 
 VIDEO_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+# The identifier that S3 gives to the content of a file
+ETAG = re.compile(r"[0-9a-f]{32}(?:-[0-9]+)?")
 SEGMENT = re.compile(r"#EXTINF:([0-9]+(?:\.[0-9]+)?)")
 
 started = time.monotonic()
@@ -99,16 +103,21 @@ def load_settings() -> Settings:
 class Job:
     video_id: str
     max_seconds: int
+    etag: str  # without quotes
 
 
 def parse_job(body: str) -> Job:
     message = json.loads(body)
-    video_id, max_seconds = message["videoId"], message["maxDurationSeconds"]
+    video_id, max_seconds, etag = message["videoId"], message["maxDurationSeconds"], message["etag"]
     if not isinstance(video_id, str) or VIDEO_ID.fullmatch(video_id) is None:
         raise ValueError("videoId is not a UUID")
     if type(max_seconds) is not int or max_seconds < 1:
         raise ValueError("maxDurationSeconds is not a positive integer")
-    return Job(video_id, max_seconds)
+    # S3 writes it between quotes in its answers, and without them in its events
+    etag = etag.strip('"') if isinstance(etag, str) else ""
+    if ETAG.fullmatch(etag) is None:
+        raise ValueError("etag is not valid")
+    return Job(video_id, max_seconds, etag)
 
 
 # ---------------------------------------------------------------------------
@@ -288,7 +297,7 @@ class Worker:
         self.renewed_at = 0.0
 
         self.s3 = boto3.client("s3", config=Config(
-            connect_timeout=5, read_timeout=60, max_pool_connections=UPLOAD_THREADS + 2,
+            connect_timeout=5, read_timeout=60, max_pool_connections=TRANSFER_THREADS + 2,
             retries={"mode": "standard", "total_max_attempts": 5}))
         # Short waits: everything must fit in the 120 s that Spot gives
         self.sqs = boto3.client("sqs", config=Config(
@@ -360,13 +369,50 @@ class Worker:
 
     def transcode(self, job: Job) -> Decimal:
         with step("download"):
-            self.s3.download_file(self.settings.raw_bucket, f"raw/{job.video_id}.mp4", str(SOURCE))
+            self.download(job)
         has_audio = validate(self.processes, job.max_seconds)
         with step("convert"):
             seconds = convert(self.processes, job.max_seconds, has_audio)
         with step("upload"):
             self.upload(job)
         return seconds
+
+    def download(self, job: Job) -> None:
+        """Downloads exactly the file that was accepted. Its owner can replace it while the permission is valid,
+        and then two workers with the same video would mix two files.
+
+        Every request carries the identifier, so a replacement in the middle is also noticed. download_file of
+        boto3 cannot do it: it only compares the parts with what it finds when it starts.
+        """
+        source = {"Bucket": self.settings.raw_bucket, "Key": f"raw/{job.video_id}.mp4", "IfMatch": f'"{job.etag}"'}
+
+        def get(first: int) -> None:
+            last = min(first + PART_BYTES, size) - 1
+            for attempt in range(1, PART_ATTEMPTS + 1):
+                try:
+                    body = self.s3.get_object(**source, Range=f"bytes={first}-{last}")["Body"]
+                    with SOURCE.open("r+b") as file:
+                        file.seek(first)
+                        for chunk in body.iter_chunks(1024**2):
+                            file.write(chunk)
+                    return
+                except BotoCoreError:
+                    # The connection was cut. The answers of S3 are ClientError
+                    if attempt == PART_ATTEMPTS:
+                        raise
+
+        pool = ThreadPoolExecutor(TRANSFER_THREADS)
+        try:
+            size = self.s3.head_object(**source)["ContentLength"]
+            with SOURCE.open("wb") as file:
+                file.truncate(size)
+            list(pool.map(get, range(0, size, PART_BYTES)))
+        except ClientError as e:
+            if e.response["ResponseMetadata"]["HTTPStatusCode"] == 412:
+                raise Rejected("INVALID_VIDEO", "The file was replaced after it was accepted") from e
+            raise
+        finally:
+            pool.shutdown(cancel_futures=True)
 
     def upload(self, job: Job) -> None:
         """master.m3u8 goes last: its presence means that everything else is there."""
@@ -382,7 +428,7 @@ class Worker:
                     Body=body, ContentType=CONTENT_TYPES[path.suffix], CacheControl="public, max-age=3600",
                 )
 
-        with ThreadPoolExecutor(UPLOAD_THREADS) as pool:
+        with ThreadPoolExecutor(TRANSFER_THREADS) as pool:
             for group in (segments, others, [master]):
                 list(pool.map(put, group))
 

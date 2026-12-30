@@ -1,5 +1,6 @@
 """They convert real videos with the FFmpeg of the image. S3 and SQS are fake_aws.py: nothing calls AWS."""
 
+import hashlib
 import json
 import os
 import signal
@@ -10,6 +11,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from botocore.response import StreamingBody
 
 import worker
 
@@ -20,8 +22,18 @@ OUT = f"processed-bucket/videos/{VIDEO}"
 
 
 def add_job(aws, media, name, max_seconds=900, video=VIDEO):
-    aws.files[f"raw-bucket/raw/{video}.mp4"] = ((media / name).read_bytes(), {})
-    aws.send("jobs", {"videoId": video, "maxDurationSeconds": max_seconds})
+    content = (media / name).read_bytes()
+    aws.files[f"raw-bucket/raw/{video}.mp4"] = (content, {})
+    aws.send("jobs", job(content, max_seconds, video))
+
+
+def job(content=b"", max_seconds=900, video=VIDEO):
+    """As the dispatcher sends it, with the etag of the event: without quotes."""
+    return {"videoId": video, "maxDurationSeconds": max_seconds, "etag": hashlib.md5(content).hexdigest()}
+
+
+def replace_file(aws, media, name):
+    aws.files[RAW] = ((media / name).read_bytes(), {})
 
 
 def run():
@@ -229,7 +241,7 @@ def test_failed_upload_never_leaves_a_master(aws, media):
 
 
 def test_missing_file_leaves_the_job(aws):
-    aws.send("jobs", {"videoId": VIDEO, "maxDurationSeconds": 900})
+    aws.send("jobs", job())
     assert run() == 1
     assert_left_in_queue(aws)
 
@@ -241,10 +253,15 @@ def test_queue_error(aws):
 
 @pytest.mark.parametrize("body", [
     "not json", "[]", "{}",
-    json.dumps({"videoId": "../../x", "maxDurationSeconds": 900}),
-    json.dumps({"videoId": VIDEO, "maxDurationSeconds": 0}),
-    json.dumps({"videoId": VIDEO, "maxDurationSeconds": True}),
-    json.dumps({"videoId": VIDEO, "maxDurationSeconds": "900"}),
+    json.dumps(job() | {"videoId": "../../x"}),
+    json.dumps(job() | {"maxDurationSeconds": 0}),
+    json.dumps(job() | {"maxDurationSeconds": True}),
+    json.dumps(job() | {"maxDurationSeconds": "900"}),
+    json.dumps({"videoId": VIDEO, "maxDurationSeconds": 900}),  # without etag
+    json.dumps(job() | {"etag": None}),
+    json.dumps(job() | {"etag": ""}),
+    json.dumps(job() | {"etag": '""'}),
+    json.dumps(job() | {"etag": "*"}),
 ])
 def test_malformed_job_is_left_for_the_dlq(aws, body):
     aws.send("jobs", body)
@@ -262,7 +279,7 @@ def test_already_converted_gives_the_same_message(aws, media):
     [first] = aws.messages("status")
     aws.calls.clear()
     del aws.files[RAW]
-    aws.send("jobs", {"videoId": VIDEO, "maxDurationSeconds": 900})
+    aws.send("jobs", job())
 
     assert run() == 0
 
@@ -315,6 +332,107 @@ def test_no_result_after_stopping(aws, media, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# The exact file that was accepted
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("quote", ["", '"'])
+@pytest.mark.parametrize("part_bytes", [100_000, 1024**3])
+def test_downloads_the_accepted_file(aws, media, monkeypatch, quote, part_bytes):
+    monkeypatch.setattr(worker, "PART_BYTES", part_bytes)
+    content = (media / "normal.mp4").read_bytes()
+    assert len(content) > 300_000
+    downloaded = []
+    monkeypatch.setattr(worker, "validate", lambda *_: downloaded.append(worker.SOURCE.read_bytes()) or True)
+    replace_file(aws, media, "normal.mp4")
+    message = job(content)
+    aws.send("jobs", message | {"etag": f"{quote}{message['etag']}{quote}"})
+
+    assert run() == 0
+
+    assert downloaded == [content]
+    assert aws.names().count("GetObject") == -(-len(content) // part_bytes)
+    assert aws.messages("status") == [complete(8)]
+
+
+def test_file_replaced_before_the_download(aws, media):
+    add_job(aws, media, "normal.mp4")
+    replace_file(aws, media, "silent.mp4")
+
+    assert run() == 0
+
+    assert aws.messages("status") == [error("INVALID_VIDEO")]
+    assert aws.queues["jobs"] == []
+    assert "GetObject" not in aws.names()
+    assert aws.keys_uploaded() == []
+
+
+def test_file_replaced_in_the_middle_of_the_download(aws, media, monkeypatch):
+    monkeypatch.setattr(worker, "PART_BYTES", 100_000)
+    monkeypatch.setattr(worker, "TRANSFER_THREADS", 1)
+    monkeypatch.setattr(worker, "validate", lambda *_: pytest.fail("It must not use a mixed file"))
+
+    def replace(operation, _):
+        if operation == "GetObject" and aws.names().count("GetObject") == 2:
+            replace_file(aws, media, "silent.mp4")
+
+    aws.before = replace
+    add_job(aws, media, "normal.mp4")
+
+    assert run() == 0
+
+    # Two good parts, the one that noticed it and perhaps another that had already started
+    assert aws.names().count("GetObject") in (3, 4)
+    assert aws.messages("status") == [error("INVALID_VIDEO")]
+    assert aws.queues["jobs"] == []
+    assert aws.keys_uploaded() == []
+
+
+def test_same_file_uploaded_again(aws, media):
+    add_job(aws, media, "normal.mp4")
+    replace_file(aws, media, "normal.mp4")
+    assert run() == 0
+    assert aws.messages("status") == [complete(8)]
+
+
+def test_empty_file(aws):
+    aws.files[RAW] = (b"", {})
+    aws.send("jobs", job(b""))
+    assert run() == 0
+    assert aws.messages("status") == [error("INVALID_VIDEO")]
+
+
+def test_cut_connection_is_tried_again(aws, media, monkeypatch):
+    real, cuts = StreamingBody.iter_chunks, []
+
+    def cut_once(self, size):
+        if not cuts:
+            cuts.append(1)
+            yield b"x"
+            raise worker.BotoCoreError
+        yield from real(self, size)
+
+    monkeypatch.setattr(StreamingBody, "iter_chunks", cut_once)
+    add_job(aws, media, "normal.mp4")
+    assert run() == 0
+    assert cuts and aws.messages("status") == [complete(8)]
+
+
+def test_second_worker_cannot_change_a_published_video(aws, media, monkeypatch):
+    """A repeated event gives the video two jobs, and its owner replaces the file between both downloads."""
+    add_job(aws, media, "normal.mp4")
+    assert run() == 0
+    published = {key: value for key, value in aws.files.items() if key.startswith(OUT)}
+
+    aws.send("jobs", job((media / "normal.mp4").read_bytes()))
+    replace_file(aws, media, "silent.mp4")
+    # It looked for master.m3u8 before the first worker finished
+    monkeypatch.setattr(worker.Worker, "converted_seconds", lambda *_: None)
+    assert run() == 0
+
+    assert {key: value for key, value in aws.files.items() if key.startswith(OUT)} == published
+    assert aws.messages("status") == [complete(8), error("INVALID_VIDEO")]
+
+
+# ---------------------------------------------------------------------------
 # The whole process, with its exit code
 # ---------------------------------------------------------------------------
 def start(**limits):
@@ -356,6 +474,23 @@ def test_sigterm_in_the_middle_of_a_conversion(aws, media):
     assert_left_in_queue(aws)
     assert aws.queues["jobs"][0]["visible_at"] <= time.time()
     assert aws.keys_uploaded() == []
+
+
+def test_two_workers_with_the_same_video(aws, media):
+    """A repeated event: both convert at the same time and write the same files."""
+    add_job(aws, media, "normal.mp4")
+    aws.send("jobs", job((media / "normal.mp4").read_bytes()))
+    folders = [Path("/work/first"), Path("/work/second")]
+    processes = [
+        start(WORK=f"worker.Path('{f}')", SOURCE="worker.WORK / 'source.mp4'", OUTPUT="worker.WORK / 'output'",
+              LONG_POLL_SECONDS=1) for f in folders]
+    assert [p.wait(60) for p in processes] == [0, 0]
+
+    assert aws.messages("status") == [complete(8), complete(8)]
+    assert aws.queues["jobs"] == []
+    assert aws.keys_uploaded().count(f"{OUT}/master.m3u8") == 2  # neither found it converted
+    assert len(aws.uploaded) == 8
+    assert all(len(contents) == 1 for contents in aws.uploaded.values())
 
 
 def test_sigterm_while_waiting_for_jobs(aws):

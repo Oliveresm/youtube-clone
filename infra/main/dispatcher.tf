@@ -169,10 +169,6 @@ resource "aws_lambda_function" "dispatcher" {
   memory_size      = 256
   timeout          = 60
 
-  # One run at a time is what keeps a single worker. Free, and not the same as
-  # provisioned concurrency. Other events wait up to 6 hours, they are not lost.
-  reserved_concurrent_executions = 1
-
   environment {
     variables = {
       ECS_CLUSTER              = aws_ecs_cluster.main.name

@@ -186,18 +186,6 @@ cd infra/main
 cp terraform.tfvars.example terraform.tfvars
 ```
 
-The stack reserves one concurrent execution for a Lambda function, and some new AWS accounts do not allow it. Check your quota:
-
-```bash
-aws lambda get-account-settings --region us-east-1 --query "AccountLimit.UnreservedConcurrentExecutions" --output text
-```
-
-If it shows less than 101, request an increase, which is free, and wait for the approval before you apply:
-
-```bash
-aws service-quotas request-service-quota-increase --region us-east-1 --service-code lambda --quota-code L-B99A9384 --desired-value 1000
-```
-
 Fill in `terraform.tfvars`. You have no images yet, so write `none` in `api_image_tag` and `worker_image_tag`: the API is created switched off, and nothing starts the worker. Then:
 
 ```bash
@@ -503,7 +491,6 @@ These values do not exist in the code today. The task that creates each one move
 | The API says that a variable `is missing` | You started it without the `local` profile (section 3) |
 | `Not authorized to perform sts:AssumeRoleWithWebIdentity` in GitHub Actions | The role does not trust your repository. Check the four `github_*` values, including upper and lower case, that the repository uses the subject format with IDs (step 1), and that the workflow runs from `main` |
 | `tofu init` cannot find the bucket | Step 4 is missing, the name is different, or you are signed in to another account |
-| The apply says that `ReservedConcurrentExecutions` decreases the account's `UnreservedConcurrentExecution` below its minimum | Your Lambda concurrency quota is too low (step 7) |
 | The apply says that the role of the dispatcher cannot call `Publish` on SNS | The new permission was not active yet. Wait a minute, then plan and apply again |
 | `tofu` asks for a value on the screen | It is missing from `terraform.tfvars` |
 | `tofu` in `infra/main` refuses the account | You are signed in to an account other than `aws_account_id` |
