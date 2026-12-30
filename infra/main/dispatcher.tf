@@ -3,8 +3,8 @@
 locals {
   dispatcher_name = "youtube-clone-dispatcher"
 
-  # Names of resources that later tasks create: T5.2 (worker) and T5.3 (queue).
-  # They must use these locals, because the permissions below already do.
+  # Names shared with worker.tf and with the permissions below. T5.3 creates the
+  # queue, and must use its local.
   worker_name                = "youtube-clone-worker"
   worker_execution_role_name = "youtube-clone-worker-execution"
   worker_task_role_name      = "youtube-clone-worker-task"
@@ -173,15 +173,14 @@ resource "aws_lambda_function" "dispatcher" {
   # provisioned concurrency. Other events wait up to 6 hours, they are not lost.
   reserved_concurrent_executions = 1
 
-  # T5.2 adds WORKER_SECURITY_GROUP_ID. Without it, the function fails before
-  # calling AWS.
   environment {
     variables = {
-      ECS_CLUSTER        = aws_ecs_cluster.main.name
-      JOBS_QUEUE_URL     = local.jobs_queue_url
-      STATUS_QUEUE_URL   = local.status_queue_url
-      WORKER_SUBNET_IDS  = join(",", [for subnet in aws_subnet.public : subnet.id])
-      WORKER_TASK_FAMILY = local.worker_name
+      ECS_CLUSTER              = aws_ecs_cluster.main.name
+      JOBS_QUEUE_URL           = local.jobs_queue_url
+      STATUS_QUEUE_URL         = local.status_queue_url
+      WORKER_SECURITY_GROUP_ID = aws_security_group.worker.id
+      WORKER_SUBNET_IDS        = join(",", [for subnet in aws_subnet.public : subnet.id])
+      WORKER_TASK_FAMILY       = local.worker_name
     }
   }
 

@@ -56,3 +56,13 @@ variable "api_image_tag" {
     error_message = "It must be a valid image tag other than \"latest\", because tags are immutable."
   }
 }
+
+variable "worker_image_tag" {
+  description = "Tag of the worker image in ECR, such as the short commit hash. The next conversions use that image."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$", var.worker_image_tag)) && var.worker_image_tag != "latest"
+    error_message = "It must be a valid image tag other than \"latest\", because tags are immutable."
+  }
+}

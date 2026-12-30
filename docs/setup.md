@@ -198,7 +198,7 @@ If it shows less than 101, request an increase, which is free, and wait for the 
 aws service-quotas request-service-quota-increase --region us-east-1 --service-code lambda --quota-code L-B99A9384 --desired-value 1000
 ```
 
-Fill in `terraform.tfvars`. You have no image yet, so write `none` in `api_image_tag`: the API is created switched off. Then:
+Fill in `terraform.tfvars`. You have no images yet, so write `none` in `api_image_tag` and `worker_image_tag`: the API is created switched off, and nothing starts the worker. Then:
 
 ```bash
 tofu init -backend-config="bucket=youtube-clone-<account-id>"
@@ -334,7 +334,7 @@ aws cloudwatch list-metrics --region us-east-1 --namespace AWS/RDS --metric-name
 ```
 
 ### Step 12: Test the dispatcher
-The dispatcher is the function that will queue each upload and start its conversion. Nothing calls it yet, and it still lacks one setting, so for now it always fails before doing anything. That lets you test its failure email for free.
+The dispatcher is the function that will queue each upload and start its conversion. Nothing calls it yet. This test calls it without an event, so it fails before doing anything, which lets you test its failure email for free.
 
 In Bash (in Git Bash, run `export MSYS_NO_PATHCONV=1` first):
 
@@ -348,11 +348,40 @@ In PowerShell:
 aws lambda invoke --region us-east-1 --function-name youtube-clone-dispatcher --invocation-type Event "$env:TEMP\dispatcher.json"
 ```
 
-It answers `"StatusCode": 202`. AWS tries three times in about 4 minutes and then sends one email. To see the three attempts, which name the missing `WORKER_SECURITY_GROUP_ID`:
+It answers `"StatusCode": 202`. AWS tries three times in about 4 minutes and then sends one email. To see the three attempts, which end with `ValueError: Unknown event`:
 
 ```bash
 aws logs tail /aws/lambda/youtube-clone-dispatcher --region us-east-1 --since 15m
 ```
+
+### Step 13: Worker image
+The worker converts the videos. Nothing starts it yet, so for now this only prepares its image. From the root of the repository, with your changes committed, in Bash:
+
+```bash
+REPOSITORY=$(tofu -chdir=infra/main output -raw worker_repository_url)
+TAG=$(git rev-parse --short HEAD)
+
+aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin "${REPOSITORY%%/*}"
+docker build --platform linux/amd64 -t "$REPOSITORY:$TAG" worker
+docker push "$REPOSITORY:$TAG"
+echo "$TAG"
+```
+
+In PowerShell:
+
+```powershell
+$repo = tofu "-chdir=infra/main" output -raw worker_repository_url
+$registry = $repo.Split("/")[0]
+$tag = git rev-parse --short HEAD
+
+# With cmd, because PowerShell 5.1 can change the password when it passes it on
+cmd /c "aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin $registry"
+docker build --platform linux/amd64 -t "${repo}:$tag" worker
+docker push "${repo}:$tag"
+$tag
+```
+
+Write that tag in `worker_image_tag` and apply `infra/main` again. The plan must only replace the task definition of the worker: 1 to add, 1 to destroy.
 
 **The deployment ends here for now.**
 
@@ -376,6 +405,7 @@ aws logs tail /aws/lambda/youtube-clone-dispatcher --region us-east-1 --since 15
 | `admin_firebase_uids` | Who is an administrator: Firebase UIDs separated by commas, without spaces | `infra/main/terraform.tfvars` | Firebase console, Authentication, Users. A user appears after signing in once, so use `none` until the web page exists | No, but private | Yes (`none` is valid) |
 | `alert_email` | Receives the failure and extra cost alerts of the application | `infra/main/terraform.tfvars` | Your email address. Confirm the subscription from the email (step 7) | No, but private | Yes |
 | `api_image_tag` | Which API image runs | `infra/main/terraform.tfvars` | Step 8. Use `none` until you have an image | No | Yes (`none` is valid) |
+| `worker_image_tag` | Which worker image converts the videos | `infra/main/terraform.tfvars` | Step 13. Use `none` until you have an image | No | Yes (`none` is valid) |
 | `aws_region` | AWS region | Do not set it, in either stack. The state and the network are fixed to `us-east-1` | Default: `us-east-1` | No | No |
 | `bucket` | Where the state is stored | `-backend-config` option of `tofu init`, in both stacks | `youtube-clone-<account-id>` (step 4) | No, but private | Yes |
 | `AWS_ACCOUNT_ID` | Lets the workflows build the names of the AWS roles | GitHub repository secret | Step 3 | No; stored as a secret so logs hide it | Yes, for GitHub Actions |
@@ -405,9 +435,20 @@ OpenTofu fills in all of them: **do not write them anywhere**. The tests use the
 | `ECS_CLUSTER` | Cluster where the worker runs | Fixed in the code | No |
 | `WORKER_TASK_FAMILY` | Task definition of the worker | Fixed in the code | No |
 | `WORKER_SUBNET_IDS` | Subnets of the worker, separated by commas | Calculated | No |
-| `WORKER_SECURITY_GROUP_ID` | Security group of the worker | Not set yet: T5.2 creates the group. Until then the function always fails | No |
+| `WORKER_SECURITY_GROUP_ID` | Security group of the worker | Calculated | No |
 | `JOBS_QUEUE_URL` | Queue with the videos to convert | Calculated from `aws_account_id` | No |
 | `STATUS_QUEUE_URL` | Queue that tells the API that a video was accepted | Calculated from `aws_account_id` | No |
+
+### Variables of the worker
+OpenTofu fills in all of them: **do not write them anywhere**. The local tests use their own values.
+
+| Name | What it is for | Value on AWS | Secret |
+|---|---|---|---|
+| `AWS_DEFAULT_REGION` | Region of the buckets and queues | `aws_region` | No |
+| `RAW_BUCKET` | Bucket with the uploaded files | Calculated from `aws_account_id` | No |
+| `PROCESSED_BUCKET` | Bucket for the converted videos | Calculated from `aws_account_id` | No |
+| `JOBS_QUEUE_URL` | Queue with the videos to convert | Calculated from `aws_account_id` | No |
+| `STATUS_QUEUE_URL` | Queue that tells the API the result | Calculated from `aws_account_id` | No |
 
 ### Upload check (optional)
 `spikes/upload-check` is a local page that tests real uploads against the deployed API and the raw bucket: S3 must reject an upload permission that was changed and accept the original one. It needs all the steps of section 4, with the API switched on.
@@ -449,7 +490,6 @@ These values do not exist in the code today. The task that creates each one move
 
 | Value | What it is for | Task |
 |---|---|---|
-| Variables of the worker (to be decided) | Video conversion | T5.2 |
 | `VITE_*` (to be decided) | Firebase web configuration, public by design | T6.1, T6.2 |
 | `DEV_SITE_ORIGIN` | Only for frontend development: address of your deployed site (output `site_url`, step 10) | T6.1 |
 | GitHub secrets or variables for deployments (to be decided) | CI/CD | T7.1, T7.2 |

@@ -1,0 +1,47 @@
+# Complete local test of the final image, without AWS (AGENTS.md, "Build and test").
+# Everything shares one network, without any port open on the computer.
+name: youtube-clone-worker
+
+x-aws: &aws
+  AWS_DEFAULT_REGION: us-east-1
+  # Not real: only the local services receive them
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+  AWS_ENDPOINT_URL_S3: http://127.0.0.1:9000
+  AWS_ENDPOINT_URL_SQS: http://127.0.0.1:9324
+  RAW_BUCKET: raw-bucket
+  PROCESSED_BUCKET: processed-bucket
+  JOBS_QUEUE_URL: http://127.0.0.1:9324/000000000000/jobs
+  STATUS_QUEUE_URL: http://127.0.0.1:9324/000000000000/status
+
+services:
+  elasticmq:
+    image: softwaremill/elasticmq-native:1.7.1
+    volumes:
+      - ./elasticmq.conf:/opt/elasticmq.conf:ro
+
+  # Keeps the files in memory: they are lost when it stops
+  s3:
+    build: { context: ., target: test }
+    image: youtube-clone-worker-test
+    command: ["python", "tests/fake_aws.py"]
+    network_mode: service:elasticmq
+    init: true
+
+  worker:
+    build: { context: ., target: final }
+    image: youtube-clone-worker
+    environment: *aws
+    network_mode: service:elasticmq
+    depends_on: [elasticmq, s3]
+    stop_grace_period: 120s
+    cap_drop: [ALL]
+
+  # Usage: docker compose run --rm check load|load-long|interrupted|verify|verify-long
+  check:
+    profiles: [check]
+    image: youtube-clone-worker-test
+    entrypoint: ["python", "tests/local_check.py"]
+    environment: *aws
+    network_mode: service:elasticmq
+    depends_on: [elasticmq, s3]

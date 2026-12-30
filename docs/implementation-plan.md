@@ -15,7 +15,7 @@ This file only orders the work. Rules are in `AGENTS.md`, design in `docs/archit
 | 7. CI/CD and hardening | ⬜ To do | 0 of 4 |
 | 8. Social features | ⬜ To do | Not split into tasks yet |
 
-**Next task:** T5.1 Dispatcher Lambda.
+**Next task:** apply T5.1 and T5.2 together, when AWS approves the Lambda concurrency quota. Then T5.3.
 
 **Marks:** ✅ done, 🔄 in progress, ⬜ to do. A box is checked only when it is finished and verified.
 
@@ -391,7 +391,7 @@ Results and limitations: `spikes/transcode/README.md`.
 
 ### 🔄 T5.1 Dispatcher Lambda
 
-Python, tests with pytest. Ref: `docs/worker-contract.md` §2 and §7 (role), arch §5.2 step 2.
+Python, tests with pytest. It is applied together with T5.2. Ref: `docs/worker-contract.md` §2 and §7 (role), arch §5.2 step 2.
 
 - [ ] Dispatcher code and tests
 - [ ] Lambda function, without triggers until T5.4
@@ -400,23 +400,27 @@ Python, tests with pytest. Ref: `docs/worker-contract.md` §2 and §7 (role), ar
 - [ ] Register the variables of the dispatcher in `docs/setup.md`
 - [ ] **Done when:**
   - [ ] The tests of `lambda/` pass
-  - [ ] The plan only adds 5 resources: log group, role, its policy, function and OnFailure configuration
+  - [ ] The plan only adds 15 resources: 5 of this task (log group, role, its policy, function and OnFailure configuration) and 10 of T5.2
   - [ ] On AWS, the reserved concurrency is 1, and the OnFailure destination and the permissions are the expected ones
   - [ ] An asynchronous invocation that fails sends an email (`docs/setup.md` §4 step 12)
 
-### ⬜ T5.2 Worker
+### 🔄 T5.2 Worker
 
 FFmpeg container. Ref: `docs/worker-contract.md` §3 to §5 and §7 (resources and role), arch §5.2 step 3.
 
-- [ ] Dockerfile with the `base`, `test` and `final` stages of `AGENTS.md`
+- [x] Dockerfile with the `base`, `test` and `final` stages of `AGENTS.md`
 - [ ] ECR repository
 - [ ] Fargate Spot task definition
 - [ ] Execution role and task role
 - [ ] Worker security group
-- [ ] Use the names of `infra/main/dispatcher.tf` for the task family and both roles: the dispatcher already has permissions on them
+- [x] Use the names of `infra/main/dispatcher.tf` for the task family and both roles: the dispatcher already has permissions on them
 - [ ] Add `WORKER_SECURITY_GROUP_ID` to the dispatcher, which fails without it
-- [ ] Register the variables of the worker in `docs/setup.md`
-- [ ] **Done when:** `docker run --rm youtube-clone-worker-test` passes with a normal, a vertical, a silent, a too long and a corrupt file
+- [x] Register the variables of the worker in `docs/setup.md`
+- [ ] **Done when:**
+  - [x] `docker run --rm youtube-clone-worker-test` passes with a normal, a vertical, a silent, a too long and a corrupt file
+  - [x] A file that declares more duration than it has is published with its real duration
+  - [x] The complete local test passes, with an interruption and its retry (`AGENTS.md`, "Build and test")
+  - [ ] The resources exist on AWS, with an image of the worker in `worker_image_tag`
 
 ### ⬜ T5.3 `jobs` queue and DLQ alarms
 

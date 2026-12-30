@@ -1,0 +1,7 @@
+# Only what the image build needs
+*
+!worker.py
+!requirements.txt
+!requirements-dev.txt
+!tests
+**/__pycache__

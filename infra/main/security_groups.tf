@@ -1,6 +1,6 @@
 # Traffic path: VPC Link -> API (8080) -> database (5432), arch section 3.
 # Rules are separate resources because the VPC Link and API groups reference
-# each other. The worker security group belongs to the worker (task T5.2).
+# each other. The worker security group is in worker.tf.
 locals {
   api_port      = 8080
   database_port = 5432

@@ -100,7 +100,7 @@ Two Standard queues, each with its own DLQ and DLQ alarm (5.2 step 4):
    * A worker that cannot be started is **not** an invocation failure. The alarm on the age of the `jobs` queue covers it (step 4).
 3. **Worker** (FFmpeg container):
    * Behavior, validation and output: `docs/worker-contract.md` §3 to §5. It writes to `processed-videos` under `videos/{videoId}/`.
-   * Image in its own ECR repository. ECS task definition for Fargate, started with `RunTask` on the `FARGATE_SPOT` capacity provider of the cluster. Size: **4 vCPU / 8 GB RAM**, chosen in spike 6 because it takes 47% less time than 2 vCPU / 4 GB for almost the same cost. Disk and `stopTimeout`: `docs/worker-contract.md` §3 and §7.
+   * Image in its own ECR repository, `youtube-clone-worker`, with immutable tags. It keeps the last 3 images. The variable `worker_image_tag` chooses the one to run. ECS task definition for Fargate, started with `RunTask` on the `FARGATE_SPOT` capacity provider of the cluster. Size: **4 vCPU / 8 GB RAM**, chosen in spike 6 because it takes 47% less time than 2 vCPU / 4 GB for almost the same cost. Disk and `stopTimeout`: `docs/worker-contract.md` §3 and §7.
    * Two roles: an execution role (ECR pull, CloudWatch Logs) and a task role with exactly the worker permissions of `docs/worker-contract.md` §7.
    * Network: public subnets with an auto-assigned public IPv4 (there is no NAT Gateway, so this is how it reaches ECR, S3 and SQS), and its own security group with no ingress rules and open egress.
 4. **SQS** (encryption: SSE-SQS, the SQS-owned key)**:**

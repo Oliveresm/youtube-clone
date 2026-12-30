@@ -120,3 +120,8 @@ These commands work once each folder exists. Run them from inside the folder.
 * `docker build --target test -t youtube-clone-worker-test .`: build the test image.
 * `docker run --rm youtube-clone-worker-test`: run the tests.
 * `docker build -t youtube-clone-worker .`: build the final image.
+* Complete local test: `worker/compose.yaml` runs the final image against ElasticMQ and a fake S3 (`tests/fake_aws.py`), without AWS. In order:
+  * `docker compose build`, then `docker compose up -d elasticmq s3`.
+  * `docker compose run --rm check load`, `docker compose run --rm worker` (exits with 0) and `docker compose run --rm check verify`.
+  * Interruption: `docker compose run --rm check load-long`, `docker compose up -d worker`, wait for `convert_started` in `docker compose logs worker`, `docker compose stop worker` (exit code 143) and `docker compose run --rm check interrupted`. Then `docker compose run --rm worker` and `docker compose run --rm check verify-long`.
+  * `docker compose down`.

@@ -73,15 +73,15 @@ A container with FFmpeg. It processes one job at a time and exits when a 20 s lo
 For each job:
 1. If `videos/{videoId}/master.m3u8` already exists, an earlier attempt finished: skip to step 6.
 2. Download the file and validate it with ffprobe (section 4).
-3. Convert it and create the thumbnail (section 5).
-4. Upload segments, playlists and thumbnail.
+3. Convert it, read its real duration from the new 360p playlist and create the thumbnail (section 5).
+4. Upload the segments, then both playlists and the thumbnail.
 5. Upload `master.m3u8` **last**. Its presence means the output is complete.
-6. Send `TRANSCODE_COMPLETE`, then delete the job message. For step 1, the duration is read from the existing 360p playlist, with the same rounding and maximum.
+6. Send `TRANSCODE_COMPLETE`, then delete the job message. Its duration always comes from the 360p playlist (section 4): the new one, or the one in S3 after step 1.
 
 Rules:
-* **Heartbeat.** The queue's visibility timeout is 5 min. The worker renews it every minute while it works.
-* **Spot interruption.** On `SIGTERM`, kill FFmpeg at once (`SIGKILL`), make the message visible immediately and exit. FFmpeg gets no time to close, because its output is discarded; in spike 6 it had not closed 10 s after a `SIGTERM`. `stopTimeout` is 120 s. The next attempt starts from zero.
-* **Conversion timeout.** Twice the job's `maxDurationSeconds`: 30 min, or 2 h for the admin. In spike 6 the slowest conversion of a 15 min video took 5.2 min. A 60 min admin video is projected at about 21 min.
+* **Heartbeat.** The queue's visibility timeout is 5 min. The worker renews it every minute while it works. After 4 min without a successful renewal it kills FFmpeg and exits, before SQS gives the job to another worker.
+* **Spot interruption.** On `SIGTERM`, kill FFmpeg at once (`SIGKILL`), make the message visible immediately and exit. FFmpeg gets no time to close, because its output is discarded; in spike 6 it had not closed 10 s after a `SIGTERM`. `stopTimeout` is 120 s. The next attempt starts from zero. Each interruption uses one of the 3 attempts.
+* **Conversion timeout.** Twice the job's `maxDurationSeconds`, thumbnail included: 30 min, or 2 h for the admin. In spike 6 the slowest conversion of a 15 min video took 5.2 min. A 60 min admin video is projected at about 21 min.
 * **Lifetime.** After 2 h the worker takes no new jobs, and after 5 h the process exits no matter what, so a stuck worker cannot run up costs indefinitely.
 * **Clean up** local files after every job.
 
@@ -89,19 +89,24 @@ Rules:
 
 | Problem | Action |
 |---|---|
-| ffprobe rejects the file | Send `TRANSCODE_ERROR`, delete the message. No retry |
-| FFmpeg fails or exceeds the timeout | Send `TRANSCODE_ERROR`, delete the message. No retry: the same file would fail again |
-| Spot interruption, crash, S3 or SQS error | Leave the message in the queue. SQS retries, up to 3 attempts, then DLQ and alarm |
+| ffprobe rejects the file or takes more than 60 s | Send `TRANSCODE_ERROR`, delete the message. No retry |
+| FFmpeg fails, exceeds the timeout or 6 GiB of memory, or leaves an incomplete output | Send `TRANSCODE_ERROR`, delete the message. No retry: the same file would fail again |
+| Spot interruption, crash, S3 or SQS error, malformed job message | Leave the message in the queue and exit. SQS retries, up to 3 attempts, then DLQ and alarm |
+
+The worker exits after these errors instead of taking the next job: if S3 or SQS fail, going on would use up the attempts of the other videos.
+
+Exit codes: 0 empty queue or 2 h limit, 1 error, 124 5 h limit, 143 `SIGTERM`.
 
 When a message reaches the DLQ nobody notifies the backend. Its cleanup job marks the video `STUCK` (`limits-and-abuse.md` §4).
 
 ## 4. Validation
 
 * Read the file only as MP4 and only from local disk (`-f mov -protocol_whitelist file`). Otherwise a playlist disguised as a video could make FFmpeg request other addresses.
-* It must have a video stream. Audio is optional.
-* Duration must not exceed `maxDurationSeconds` (1 s of tolerance). FFmpeg also receives `-t maxDurationSeconds`, in case the file declares a false duration.
+* It must have a video stream. The cover image of an audio file does not count. Audio is optional.
+* The declared duration, which ffprobe reads from the file, must be greater than 0 and must not exceed `maxDurationSeconds` (1 s of tolerance). FFmpeg also receives `-t maxDurationSeconds`, in case the file declares a false duration.
+* There is no limit of size or resolution here: S3 already limits the size of the upload (`limits-and-abuse.md` §1), and the timeout and memory limit of section 3 cover a huge resolution.
 
-The reported `durationSeconds` is the duration ffprobe reads from the original file, rounded up and never greater than `maxDurationSeconds`.
+The declared duration is used only for this check. The reported `durationSeconds` is the real one: the sum of the segments of the 360p playlist, rounded up, at least 1 and never greater than `maxDurationSeconds`. A file that was cut and declares more than it has is published with its real duration.
 
 ## 5. Output
 
@@ -121,7 +126,7 @@ videos/{videoId}/thumbnail.jpg
 
 Both: H.264, AAC 128 kbit/s, 6 s segments, at most 30 fps, original aspect ratio. Vertical videos keep their shape. Smaller videos are enlarged, to keep the output always the same.
 
-Thumbnail: JPEG that fits inside 640×360, taken at 10% of the duration.
+Thumbnail: JPEG that fits inside 640×360, taken at 10% of the real duration (section 4).
 
 | File | `Content-Type` |
 |---|---|
@@ -132,11 +137,11 @@ Thumbnail: JPEG that fits inside 640×360, taken at 10% of the duration.
 All use `Cache-Control: public, max-age=3600`. After a video is deleted or rejected, CloudFront can keep serving it for up to 1 h to someone who has its URL. This avoids cache invalidations and the permission they need.
 
 ### Reference command
-Tested with FFmpeg 6.1 on horizontal, vertical and silent videos.
+Tested with FFmpeg 7.1, the version of the worker image, on horizontal, vertical and silent videos. `0:V:0` is the first video that is not a cover image.
 
 ```bash
 ffmpeg -nostdin -v error -y -protocol_whitelist file -f mov -i "$IN" -t "$MAX" \
-  -filter_complex "[0:v:0]fps='min(30,source_fps)',split=2[a][b];\
+  -filter_complex "[0:V:0]fps='min(30,source_fps)',split=2[a][b];\
 [a]scale=640:360:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p[v360];\
 [b]scale=1280:720:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p[v720]" \
   -map "[v360]" -map 0:a:0 -map "[v720]" -map 0:a:0 \
@@ -164,7 +169,7 @@ Sent to the `status` queue, which the backend consumes. The dispatcher sends `PR
 { "type": "TRANSCODE_ERROR", "videoId": "7d0f6a52-6f0c-4c57-9d39-2f1f0c1f7a11", "reason": "TOO_LONG" }
 ```
 
-`reason` is `TOO_LONG`, `INVALID_VIDEO` or `TRANSCODE_FAILED`, and becomes `videos.failure_reason`. FFmpeg's own output goes only to the logs.
+`reason` is `TOO_LONG`, `INVALID_VIDEO` or `TRANSCODE_FAILED`, and becomes `videos.failure_reason`. FFmpeg's own output goes only to the logs, at most 4,000 bytes per run.
 
 Messages can arrive repeated or out of order; the state rules in `data-model.md` §4 handle both. If `TRANSCODE_COMPLETE` arrives for a deleted or rejected video, the backend deletes its converted files again.
 

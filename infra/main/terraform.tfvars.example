@@ -13,3 +13,6 @@ alert_email = "<your-email>"
 # Tag of an image pushed to ECR, or "none" until you have one: the service starts
 # switched off, so the first apply needs no image.
 api_image_tag = "<image-tag-or-none>"
+
+# The same for the worker, which converts the videos.
+worker_image_tag = "<image-tag-or-none>"
