@@ -204,10 +204,12 @@ REPOSITORY=$(tofu -chdir=infra/main output -raw backend_repository_url)
 TAG=$(git rev-parse --short HEAD)
 
 aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin "${REPOSITORY%%/*}"
-docker build --platform linux/amd64 -t "$REPOSITORY:$TAG" backend
+docker build --platform linux/amd64 --provenance=false -t "$REPOSITORY:$TAG" backend
 docker push "$REPOSITORY:$TAG"
 echo "$TAG"
 ```
+
+`--provenance=false` makes each upload count as one image. Without it, Docker can upload several, and the repository keeps only the last 5.
 
 Write that tag in `api_image_tag` and apply `infra/main` again. A tag cannot be reused: every new image needs a new one.
 
@@ -350,7 +352,7 @@ REPOSITORY=$(tofu -chdir=infra/main output -raw worker_repository_url)
 TAG=$(git rev-parse --short HEAD)
 
 aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin "${REPOSITORY%%/*}"
-docker build --platform linux/amd64 -t "$REPOSITORY:$TAG" worker
+docker build --platform linux/amd64 --provenance=false -t "$REPOSITORY:$TAG" worker
 docker push "$REPOSITORY:$TAG"
 echo "$TAG"
 ```
@@ -364,10 +366,12 @@ $tag = git rev-parse --short HEAD
 
 # With cmd, because PowerShell 5.1 can change the password when it passes it on
 cmd /c "aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin $registry"
-docker build --platform linux/amd64 -t "${repo}:$tag" worker
+docker build --platform linux/amd64 --provenance=false -t "${repo}:$tag" worker
 docker push "${repo}:$tag"
 $tag
 ```
+
+`--provenance=false` makes each upload count as one image. Without it, Docker can upload several, and the repository keeps only the last 3.
 
 Write that tag in `worker_image_tag` and apply `infra/main` again. The plan must only replace the task definition of the worker: 1 to add, 1 to destroy.
 

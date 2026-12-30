@@ -10,12 +10,12 @@ This file only orders the work. Rules are in `AGENTS.md`, design in `docs/archit
 | 2. Backend, data and frontend specs | ✅ Done | 7 of 7 |
 | 3. Backend | ✅ Done | 8 of 8 |
 | 4. Infrastructure | ✅ Done | 8 of 8 |
-| 5. Transcoding pipeline | 🔄 In progress | 0 of 4 (spike 6 done) |
+| 5. Transcoding pipeline | 🔄 In progress | 2 of 4 (spike 6 done) |
 | 6. Frontend | ⬜ To do | 0 of 4 |
 | 7. CI/CD and hardening | ⬜ To do | 0 of 4 |
 | 8. Social features | ⬜ To do | Not split into tasks yet |
 
-**Next task:** apply T5.1 and T5.2 together. Then T5.3.
+**Next task:** T5.3 `jobs` queue and DLQ alarms.
 
 **Marks:** ✅ done, 🔄 in progress, ⬜ to do. A box is checked only when it is finished and verified.
 
@@ -389,39 +389,39 @@ Results and limitations: `spikes/transcode/README.md`.
 - [x] Projection for admin videos of 60 min and 5 GB
 - [x] **User:** temporary AWS resources deleted
 
-### 🔄 T5.1 Dispatcher Lambda
+### ✅ T5.1 Dispatcher Lambda
 
-Python, tests with pytest. It is applied together with T5.2. Ref: `docs/worker-contract.md` §2 and §7 (role), arch §5.2 step 2.
+Python, tests with pytest. It was applied together with T5.2. Ref: `docs/worker-contract.md` §2 and §7 (role), arch §5.2 step 2.
 
 - [x] Dispatcher code and tests
-- [ ] Lambda function, without triggers until T5.4
-- [ ] Dispatcher role
-- [ ] `alerts` topic as OnFailure destination of the asynchronous invocation; no CloudWatch alarm for its failures
+- [x] Lambda function, without triggers until T5.4
+- [x] Dispatcher role
+- [x] `alerts` topic as OnFailure destination of the asynchronous invocation; no CloudWatch alarm for its failures
 - [x] Register the variables of the dispatcher in `docs/setup.md`
-- [ ] **Done when:**
+- [x] **Done when:**
   - [x] The tests of `lambda/` pass
-  - [ ] The plan only adds 15 resources: 5 of this task (log group, role, its policy, function and OnFailure configuration) and 10 of T5.2
-  - [ ] On AWS, there is no reserved concurrency, and the OnFailure destination and the permissions are the expected ones
-  - [ ] An asynchronous invocation that fails sends an email (`docs/setup.md` §4 step 12)
+  - [x] The plan only adds 15 resources: 5 of this task (log group, role, its policy, function and OnFailure configuration) and 10 of T5.2
+  - [x] On AWS, there is no reserved concurrency, and the OnFailure destination and the permissions are the expected ones
+  - [x] An asynchronous invocation that fails sends an email (`docs/setup.md` §4 step 12)
 
-### 🔄 T5.2 Worker
+### ✅ T5.2 Worker
 
 FFmpeg container. Ref: `docs/worker-contract.md` §3 to §5 and §7 (resources and role), arch §5.2 step 3.
 
 - [x] Dockerfile with the `base`, `test` and `final` stages of `AGENTS.md`
-- [ ] ECR repository
-- [ ] Fargate Spot task definition
-- [ ] Execution role and task role
-- [ ] Worker security group
+- [x] ECR repository
+- [x] Fargate Spot task definition
+- [x] Execution role and task role
+- [x] Worker security group
 - [x] Use the names of `infra/main/dispatcher.tf` for the task family and both roles: the dispatcher already has permissions on them
-- [ ] Add `WORKER_SECURITY_GROUP_ID` to the dispatcher, which fails without it
+- [x] Add `WORKER_SECURITY_GROUP_ID` to the dispatcher, which fails without it
 - [x] Register the variables of the worker in `docs/setup.md`
-- [ ] **Done when:**
+- [x] **Done when:**
   - [x] `docker run --rm youtube-clone-worker-test` passes with a normal, a vertical, a silent, a too long and a corrupt file
   - [x] A file that declares more duration than it has is published with its real duration
   - [x] A file replaced before or during the download is rejected, and two workers with the same video write the same files
   - [x] The complete local test passes, with an interruption and its retry (`AGENTS.md`, "Build and test")
-  - [ ] The resources exist on AWS, with an image of the worker in `worker_image_tag`
+  - [x] The resources exist on AWS, with an image of the worker in `worker_image_tag`
 
 ### ⬜ T5.3 `jobs` queue and DLQ alarms
 

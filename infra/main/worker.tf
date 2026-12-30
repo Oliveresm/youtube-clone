@@ -214,8 +214,12 @@ resource "aws_ecs_task_definition" "worker" {
         { name = "STATUS_QUEUE_URL", value = local.status_queue_url },
       ]
 
+      # AWS returns the empty "add". Without it, every plan would replace the task.
       linuxParameters = {
-        capabilities = { drop = ["ALL"] }
+        capabilities = {
+          add  = []
+          drop = ["ALL"]
+        }
       }
 
       # The same as the Spot warning, and the maximum of Fargate.
