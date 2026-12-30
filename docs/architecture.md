@@ -94,16 +94,20 @@ Two Standard queues, each with its own DLQ and DLQ alarm (5.2 step 4):
 2. **Dispatcher Lambda** (Python, zip package):
    * Behavior: `docs/worker-contract.md` §2.
    * IAM: exactly the dispatcher permissions of `docs/worker-contract.md` §7, nothing else.
-   * Failure handling: the asynchronous invocation's **OnFailure destination is the `alerts` SNS topic** (section 5.3). When an invocation fails after its retries, Lambda publishes the event to the topic with the dispatcher's role, and the admin receives it by email. There is no CloudWatch alarm for dispatcher failures.
+   * **Reserved concurrency of 1**, so that only one worker is started (`docs/worker-contract.md` §2). It is free and is not provisioned concurrency. The account needs a concurrency quota above the 10 of some new accounts (`docs/setup.md` §4 step 7).
+   * No VPC: it does not use the database, and in a VPC it would need a NAT Gateway.
+   * Failure handling: the asynchronous invocation's **OnFailure destination is the `alerts` SNS topic** (section 5.3). When an invocation fails after its 2 retries, Lambda publishes the event to the topic with the dispatcher's role, and the admin receives it by email. It covers configuration, S3, SQS and code errors, and has no CloudWatch alarm. If the cause persists, every scheduled run sends its own email.
+   * A worker that cannot be started is **not** an invocation failure. The alarm on the age of the `jobs` queue covers it (step 4).
 3. **Worker** (FFmpeg container):
    * Behavior, validation and output: `docs/worker-contract.md` §3 to §5. It writes to `processed-videos` under `videos/{videoId}/`.
    * Image in its own ECR repository. ECS task definition for Fargate, started with `RunTask` on the `FARGATE_SPOT` capacity provider of the cluster. Size: **4 vCPU / 8 GB RAM**, chosen in spike 6 because it takes 47% less time than 2 vCPU / 4 GB for almost the same cost. Disk and `stopTimeout`: `docs/worker-contract.md` §3 and §7.
    * Two roles: an execution role (ECR pull, CloudWatch Logs) and a task role with exactly the worker permissions of `docs/worker-contract.md` §7.
    * Network: public subnets with an auto-assigned public IPv4 (there is no NAT Gateway, so this is how it reaches ECR, S3 and SQS), and its own security group with no ingress rules and open egress.
 4. **SQS** (encryption: SSE-SQS, the SQS-owned key)**:**
-   * `jobs`: `visibility_timeout_seconds = 300` (the worker renews it while it works), redrive to its DLQ with `maxReceiveCount = 3`.
+   * `jobs`: `visibility_timeout_seconds = 300` (the worker renews it while it works), redrive to its DLQ with `maxReceiveCount = 3`. It keeps messages 1 day, which also bounds how long a worker that fails before reading the queue can be started again.
    * `status`: `visibility_timeout_seconds` greater than the consumer's processing time (e.g. 60), long polling (`receive_wait_time_seconds = 20`), redrive to its DLQ with `maxReceiveCount = 5`. The queue keeps messages 4 days and its DLQ 14, because their age counts from when they were first sent. No resource policy: only the dispatcher and worker roles can send to it, through their IAM policies.
    * A message moves to the DLQ when it would be received more times than `maxReceiveCount`. **CloudWatch Alarm** on each DLQ: `AWS/SQS` `ApproximateNumberOfMessagesVisible` > 0, period 60 s, `treat_missing_data = notBreaching`, action = the `alerts` topic.
+   * **CloudWatch Alarm** on the age of `jobs`: `AWS/SQS` `ApproximateAgeOfOldestMessage` > 7200 s (2 h), `treat_missing_data = notBreaching`, action = the `alerts` topic only for `ALARM`, so each incident sends one email. The triggers of step 1 must not exist without it: a failed `RunTask` would warn nobody.
 5. **Consumer (Spring Boot, reads `status`; SQS library: requirements §2):**
    * Standard SQS is at-least-once and unordered, so the consumer is **idempotent** and applies **monotonic transitions** (section 6).
    * Unknown `videoId`: log, acknowledge and discard (never retry into the DLQ).
@@ -111,7 +115,7 @@ Two Standard queues, each with its own DLQ and DLQ alarm (5.2 step 4):
 6. **Cleanup job:** the backend `@Scheduled` job of `docs/limits-and-abuse.md` §4. Its updates are conditional, so two instances briefly overlapping are harmless.
 
 ### 5.3 Alerts
-One SNS topic `alerts` in the `main` stack with an email subscription (variable `alert_email`, the admin's address, registered in `docs/setup.md`; the subscription must be confirmed from the email). It is used by the two DLQ alarms, the RDS CPU credit alarm (section 3) and, directly, as the OnFailure destination of the dispatcher Lambda (section 5.2 step 2). Video owners get no email; they see failures in the application. The Budget does not use this topic (it has its own email notifications).
+One SNS topic `alerts` in the `main` stack with an email subscription (variable `alert_email`, the admin's address, registered in `docs/setup.md`; the subscription must be confirmed from the email). It is used by the two DLQ alarms, the alarm on the age of `jobs` (section 5.2 step 4), the RDS CPU credit alarm (section 3) and, directly, as the OnFailure destination of the dispatcher Lambda (section 5.2 step 2). Video owners get no email; they see failures in the application. The Budget does not use this topic (it has its own email notifications).
 
 The RDS alarm also notifies when it returns to `OK`. The topic has no KMS encryption: CloudWatch cannot publish to a topic that uses the default SNS key, a customer-managed key is ruled out (section 1), and the messages carry no secrets.
 
@@ -164,7 +168,7 @@ Video states, their allowed transitions and how they are enforced in SQL: `docs/
 | API Gateway HTTP API | usage-based: 1.00 per million requests, no fixed cost |
 | CloudFront | usage-based: free up to 1 TB and 10 million requests a month, no fixed cost and no cap (section 4) |
 | Alerts (SNS email and CloudWatch alarms) | ~0.1 per alarm; free up to 10 alarms and 1,000 emails a month |
-| S3, logs, SQS, Lambda, ECR | ~2 |
+| S3, logs, SQS, Lambda, ECR | ~2. The dispatcher adds about 0.01: 8,640 scheduled runs a month, within the free tier of Lambda |
 | Worker (Fargate Spot, 4 vCPU / 8 GB, FFmpeg) | usage-based: ~0.007 per 15 min video, so ~0.30 a month at the 600 min brake of `docs/limits-and-abuse.md` §1. Admin videos are outside the brake: ~0.03 for one of 60 min (projected) |
 | **Total (excluding the worker)** | **~25** |
 

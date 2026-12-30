@@ -24,6 +24,7 @@ The **state** is the file where OpenTofu remembers what it created. It can hold 
 | Tool | Needed for |
 |---|---|
 | Git, and Docker running | Everything |
+| Python 3.13 | Optional: the tests of `lambda/` (`AGENTS.md`, "Build and test") |
 | Java 17 | Backend. Maven is not needed: the repository includes `mvnw` |
 | OpenTofu 1.11 or later | Deploying |
 | AWS CLI v2 | Deploying |
@@ -185,6 +186,18 @@ cd infra/main
 cp terraform.tfvars.example terraform.tfvars
 ```
 
+The stack reserves one concurrent execution for a Lambda function, and some new AWS accounts do not allow it. Check your quota:
+
+```bash
+aws lambda get-account-settings --region us-east-1 --query "AccountLimit.UnreservedConcurrentExecutions" --output text
+```
+
+If it shows less than 101, request an increase, which is free, and wait for the approval before you apply:
+
+```bash
+aws service-quotas request-service-quota-increase --region us-east-1 --service-code lambda --quota-code L-B99A9384 --desired-value 1000
+```
+
 Fill in `terraform.tfvars`. You have no image yet, so write `none` in `api_image_tag`: the API is created switched off. Then:
 
 ```bash
@@ -320,6 +333,27 @@ Finally, check that your database publishes the metric. The list must not be emp
 aws cloudwatch list-metrics --region us-east-1 --namespace AWS/RDS --metric-name CPUSurplusCreditsCharged --dimensions Name=DBInstanceIdentifier,Value=youtube-clone
 ```
 
+### Step 12: Test the dispatcher
+The dispatcher is the function that will queue each upload and start its conversion. Nothing calls it yet, and it still lacks one setting, so for now it always fails before doing anything. That lets you test its failure email for free.
+
+In Bash (in Git Bash, run `export MSYS_NO_PATHCONV=1` first):
+
+```bash
+aws lambda invoke --region us-east-1 --function-name youtube-clone-dispatcher --invocation-type Event /dev/null
+```
+
+In PowerShell:
+
+```powershell
+aws lambda invoke --region us-east-1 --function-name youtube-clone-dispatcher --invocation-type Event "$env:TEMP\dispatcher.json"
+```
+
+It answers `"StatusCode": 202`. AWS tries three times in about 4 minutes and then sends one email. To see the three attempts, which name the missing `WORKER_SECURITY_GROUP_ID`:
+
+```bash
+aws logs tail /aws/lambda/youtube-clone-dispatcher --region us-east-1 --since 15m
+```
+
 **The deployment ends here for now.**
 
 ### Remove everything
@@ -363,6 +397,18 @@ On AWS, OpenTofu fills in all of them: **do not write them anywhere**. On your c
 | `FIREBASE_PROJECT_ID` | Project whose sign-ins are accepted | `firebase_project_id` | A placeholder that rejects every real sign-in | No | Only to test real sign-ins |
 | `ADMIN_FIREBASE_UIDS` | Administrators | `admin_firebase_uids`, through SSM | Empty: nobody | No, but private | No |
 
+### Variables of the dispatcher
+OpenTofu fills in all of them: **do not write them anywhere**. The tests use their own values.
+
+| Name | What it is for | Value on AWS | Secret |
+|---|---|---|---|
+| `ECS_CLUSTER` | Cluster where the worker runs | Fixed in the code | No |
+| `WORKER_TASK_FAMILY` | Task definition of the worker | Fixed in the code | No |
+| `WORKER_SUBNET_IDS` | Subnets of the worker, separated by commas | Calculated | No |
+| `WORKER_SECURITY_GROUP_ID` | Security group of the worker | Not set yet: T5.2 creates the group. Until then the function always fails | No |
+| `JOBS_QUEUE_URL` | Queue with the videos to convert | Calculated from `aws_account_id` | No |
+| `STATUS_QUEUE_URL` | Queue that tells the API that a video was accepted | Calculated from `aws_account_id` | No |
+
 ### Upload check (optional)
 `spikes/upload-check` is a local page that tests real uploads against the deployed API and the raw bucket: S3 must reject an upload permission that was changed and accept the original one. It needs all the steps of section 4, with the API switched on.
 
@@ -403,7 +449,7 @@ These values do not exist in the code today. The task that creates each one move
 
 | Value | What it is for | Task |
 |---|---|---|
-| Variables of the dispatcher and the worker (to be decided) | Video conversion | T5.1, T5.2 |
+| Variables of the worker (to be decided) | Video conversion | T5.2 |
 | `VITE_*` (to be decided) | Firebase web configuration, public by design | T6.1, T6.2 |
 | `DEV_SITE_ORIGIN` | Only for frontend development: address of your deployed site (output `site_url`, step 10) | T6.1 |
 | GitHub secrets or variables for deployments (to be decided) | CI/CD | T7.1, T7.2 |
@@ -417,6 +463,8 @@ These values do not exist in the code today. The task that creates each one move
 | The API says that a variable `is missing` | You started it without the `local` profile (section 3) |
 | `Not authorized to perform sts:AssumeRoleWithWebIdentity` in GitHub Actions | The role does not trust your repository. Check the four `github_*` values, including upper and lower case, that the repository uses the subject format with IDs (step 1), and that the workflow runs from `main` |
 | `tofu init` cannot find the bucket | Step 4 is missing, the name is different, or you are signed in to another account |
+| The apply says that `ReservedConcurrentExecutions` decreases the account's `UnreservedConcurrentExecution` below its minimum | Your Lambda concurrency quota is too low (step 7) |
+| The apply says that the role of the dispatcher cannot call `Publish` on SNS | The new permission was not active yet. Wait a minute, then plan and apply again |
 | `tofu` asks for a value on the screen | It is missing from `terraform.tfvars` |
 | `tofu` in `infra/main` refuses the account | You are signed in to an account other than `aws_account_id` |
 | The bootstrap apply says that a resource already exists | Import it (step 5) |

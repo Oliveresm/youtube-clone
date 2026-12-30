@@ -32,18 +32,26 @@ The job message stays in the `jobs` queue until the worker finishes. That is wha
 It has two triggers.
 
 **S3 event** (`ObjectCreated` on `raw/`):
-1. Read the object's metadata. If `upload-deadline` is missing or already past (compared with the current time, not the event's), log it and stop.
+1. Check the key and read the object's metadata. Log it and stop if the key is not `raw/{videoId}.mp4`, if either signed field is missing or not valid, or if `upload-deadline` is already past (compared with the current time, not the event's). The backend always signs both fields, so that file is not a valid upload.
 2. Claim the video: write `claims/{videoId}` in the raw bucket with `If-None-Match: *`. The content is the `sequencer` of the S3 event.
 3. If S3 answers 412, a claim already exists. Same `sequencer`: Lambda is retrying this event, so continue. Different one: the file was uploaded again, so stop.
 4. Send `PROCESSING_STARTED` to the `status` queue, then the job message, then start a worker if needed. In this order, no video is converted without the backend having counted it.
 
 `PROCESSING_STARTED` means the upload was accepted, even if the job still has to wait its turn. A video that stays `UPLOADING` past its deadline was therefore never accepted and never cost anything.
 
-**Schedule** (every 5 min): start a worker if needed.
+**Schedule** (every 5 min): if the `jobs` queue has visible messages, start a worker if needed. The S3 event does not check that number, because it can take a minute or more to count the message just sent.
 
-**Start a worker if needed:** if the `jobs` queue has visible messages and no worker task is running or starting, call `RunTask` with one task. If there is no Spot capacity, do nothing: the next scheduled run tries again.
+**Start a worker if needed:** if no worker task is running or starting, call `RunTask` with one task, then wait up to 30 s until `ListTasks` shows it.
 
-Only one worker runs at a time. This keeps the account within its Fargate Spot vCPU quota and bounds the cost. A second worker started by a race finds the queue empty and exits.
+**If the worker cannot be started,** for lack of Spot capacity or any other ECS error, log the error and end well. The job stays in the queue and the next scheduled run tries again. Ending with an error would make Lambda repeat the S3 event and queue the same job again. The warning is the alarm on the age of the `jobs` queue (section 7).
+
+**Any other failure** (configuration, S3, SQS or the code) ends with an error: Lambda retries it twice and then reports it to the `alerts` topic.
+
+Only one worker runs at a time. This keeps the account within its Fargate Spot vCPU quota and bounds the cost. Two rules guarantee it:
+* The function has a reserved concurrency of 1, so two events are never handled at once. The others wait up to 6 h in Lambda's own queue.
+* It waits until ECS shows the new task, so the next run does not start another one.
+
+A worker that is shutting down (120 s at most) can overlap with a new one, but it no longer converts.
 
 Job message:
 ```json
@@ -164,7 +172,8 @@ Messages can arrive repeated or out of order; the state rules in `data-model.md`
 
 | Resource | Configuration |
 |---|---|
-| Queue `jobs` | Visibility 5 min, `maxReceiveCount` 3, DLQ with alarm |
+| Queue `jobs` | Visibility 5 min, `maxReceiveCount` 3, DLQ with alarm. Keeps messages 1 day: after 24 h the backend has already marked the video `STUCK`. Alarm when the oldest message is more than 2 h old, which covers a worker that cannot start or dies before reading the queue |
+| Dispatcher | Python 3.13, 256 MB, 60 s, reserved concurrency 1 |
 | Queue `status` | DLQ with alarm. Only the dispatcher and the worker can write, through their IAM roles |
 | Raw bucket | `raw/` and `claims/` expire after 7 days; events only for `raw/` |
 | Worker task | Fargate Spot, 4 vCPU and 8 GB, with the 20 GiB of disk that Fargate includes. A 60 min and 5 GB admin video is projected to need about 8 GB of disk |

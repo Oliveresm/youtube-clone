@@ -107,8 +107,9 @@ These commands work once each folder exists. Run them from inside the folder.
 * `npm test`: run the Vitest suite once.
 * `npm run build`: type-check and build the static files.
 
-**`lambda/`**: Python 3.13, tests with pytest.
-* `python -m pytest`
+**`lambda/`**: Python 3.13, tests with pytest. They never call AWS. `boto3` is the only library: the Lambda runtime includes it, so nothing is packaged.
+* `python -m pip install -r requirements-dev.txt`: install what the tests need, once.
+* `python -m pytest`: run the tests.
 
 **`worker/`**: Python 3.13, tests with pytest. The tests run **inside the worker container**, which includes FFmpeg; do not rely on an FFmpeg installed on the host.
 * The `Dockerfile` has three stages, in this order:

@@ -1,0 +1,3 @@
+# Only for the tests. On AWS, the Python runtime of Lambda already includes boto3.
+boto3==1.41.2
+pytest==8.3.5

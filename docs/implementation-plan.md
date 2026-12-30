@@ -389,14 +389,20 @@ Results and limitations: `spikes/transcode/README.md`.
 - [x] Projection for admin videos of 60 min and 5 GB
 - [x] **User:** temporary AWS resources deleted
 
-### ⬜ T5.1 Dispatcher Lambda
+### 🔄 T5.1 Dispatcher Lambda
 
 Python, tests with pytest. Ref: `docs/worker-contract.md` §2 and §7 (role), arch §5.2 step 2.
 
 - [ ] Dispatcher code and tests
+- [ ] Lambda function, without triggers until T5.4
 - [ ] Dispatcher role
 - [ ] `alerts` topic as OnFailure destination of the asynchronous invocation; no CloudWatch alarm for its failures
 - [ ] Register the variables of the dispatcher in `docs/setup.md`
+- [ ] **Done when:**
+  - [ ] The tests of `lambda/` pass
+  - [ ] The plan only adds 5 resources: log group, role, its policy, function and OnFailure configuration
+  - [ ] On AWS, the reserved concurrency is 1, and the OnFailure destination and the permissions are the expected ones
+  - [ ] An asynchronous invocation that fails sends an email (`docs/setup.md` §4 step 12)
 
 ### ⬜ T5.2 Worker
 
@@ -407,6 +413,8 @@ FFmpeg container. Ref: `docs/worker-contract.md` §3 to §5 and §7 (resources a
 - [ ] Fargate Spot task definition
 - [ ] Execution role and task role
 - [ ] Worker security group
+- [ ] Use the names of `infra/main/dispatcher.tf` for the task family and both roles: the dispatcher already has permissions on them
+- [ ] Add `WORKER_SECURITY_GROUP_ID` to the dispatcher, which fails without it
 - [ ] Register the variables of the worker in `docs/setup.md`
 - [ ] **Done when:** `docker run --rm youtube-clone-worker-test` passes with a normal, a vertical, a silent, a too long and a corrupt file
 
@@ -414,14 +422,16 @@ FFmpeg container. Ref: `docs/worker-contract.md` §3 to §5 and §7 (resources a
 
 T4.5 already created `status` and its DLQ. Ref: arch §5.1, §5.2 step 4 and §5.3.
 
-- [ ] `jobs` queue with its DLQ
+- [ ] `jobs` queue with its DLQ, keeping messages 1 day, with the name of `infra/main/dispatcher.tf`
 - [ ] Alarms of both DLQs (`jobs` and `status`)
+- [ ] Alarm when the oldest message of `jobs` is more than 2 h old. **Mandatory before T5.4:** without it, a failed `RunTask` would warn nobody
 - [ ] If it creates or changes variables, register them in `docs/setup.md`
 
 ### ⬜ T5.4 Dispatcher triggers
 
 Both target the dispatcher Lambda. Ref: arch §5.2 step 1.
 
+- [ ] **First step:** check that the alarm on the age of `jobs` (T5.3) exists. Do not create the triggers without it
 - [ ] S3 event notification on `raw/`
 - [ ] EventBridge rule `rate(5 minutes)`
 
