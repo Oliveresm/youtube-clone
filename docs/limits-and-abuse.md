@@ -107,6 +107,10 @@ Runs every 10 min in the backend, the first time 10 min after it starts, so that
 * `UPLOADING` past its upload deadline (section 3) plus 10 min: mark `FAILED` / `UPLOAD_EXPIRED` and release the slot. A video leaves `UPLOADING` as soon as its file is accepted, so there is no need to look in S3.
 * `PROCESSING` for more than 24 h, measured from `processing_started_at`: mark `FAILED` / `STUCK`. The margin is wide because this time includes waiting for other videos and up to 3 attempts; the DLQ alarm warns the admin much earlier.
 
+The 10 min are a fixed wait: the job does not check that the `status` queue is empty. It can act before a pending result if the backend cannot read SQS during that time, or if the message fails 5 times and goes to the DLQ. **Accepted**, because no converted video is lost while its message exists:
+* A later `TRANSCODE_COMPLETE` makes the video `READY`, but the settlement stays: all the time charged after `STUCK`, or no time charged and the slot released after `UPLOAD_EXPIRED`.
+* A later `TRANSCODE_ERROR` is ignored: the video keeps the reason and the settlement of the cleanup job.
+
 ## 5. Requirements for the worker pipeline (D5)
 
 The backend signs the permission, but S3 events start the conversion without asking the backend. `worker-contract.md` §2 and §3 close these gaps; without them the global brake can be bypassed:

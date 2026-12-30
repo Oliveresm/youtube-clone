@@ -184,12 +184,16 @@ Messages can arrive repeated or out of order; the state rules in `data-model.md`
 
 | Resource | Configuration |
 |---|---|
-| Queue `jobs` | Visibility 5 min, `maxReceiveCount` 3, DLQ with alarm. Keeps messages 1 day: after 24 h the backend has already marked the video `STUCK`. Alarm when the oldest message is more than 2 h old, which covers a worker that cannot start or dies before reading the queue |
+| Queue `jobs` | Visibility 5 min, `maxReceiveCount` 3, DLQ with alarm. Keeps messages 1 day, the time after which the backend marks the video `STUCK`. The DLQ keeps them 14 days, but a job can only be repeated within 7 days of the upload, while its file exists. Alarm when the oldest message is more than 2 h old, which covers a worker that cannot start or dies before reading the queue |
 | Dispatcher | Python 3.13, 256 MB, 60 s, no reserved concurrency |
 | Queue `status` | DLQ with alarm. Only the dispatcher and the worker can write, through their IAM roles |
 | Raw bucket | `raw/` and `claims/` expire after 7 days; events only for `raw/` |
 | Worker task | Fargate Spot, 4 vCPU and 8 GB, with the 20 GiB of disk that Fargate includes. A 60 min and 5 GB admin video is projected to need about 8 GB of disk |
 | Schedule | EventBridge **rule** with `rate(5 minutes)`, not EventBridge Scheduler: a rule needs no extra role |
+
+Limits of the alarm on the age of `jobs`, both accepted:
+* **False alarm.** The age includes the wait for other videos. The daily limit of 120 min takes about 43 min to convert, but about five 60 min admin videos at once can reach 2 h (projected from spike 6).
+* **Blind spot.** SQS leaves out of this metric the messages received 3 times or more. If a video fails 3 times and then no worker can start, nothing moves it to the DLQ either, so no email arrives. The video ends `STUCK`. More than 3 attempts would make this worse.
 
 Permissions, nothing else:
 

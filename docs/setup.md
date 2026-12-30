@@ -15,7 +15,7 @@ A video sharing site: a web page, an API (`backend/`), a PostgreSQL database and
 
 The **state** is the file where OpenTofu remembers what it created. It can hold sensitive values, so it lives in a private bucket and never in git.
 
-**What works today:** the backend on your computer, the `bootstrap` stack, and the network, database, buckets, status queue and API of `main`, with one public address for the site, the API and the videos. **What does not work yet:** there is no video conversion or web page. Section 6 lists what each of those will ask you for.
+**What works today:** the backend on your computer, the `bootstrap` stack, and the network, database, buckets, queues and API of `main`, with one public address for the site, the API and the videos. **What does not work yet:** there is no video conversion or web page. Section 6 lists what each of those will ask you for.
 
 **Cost:** about $25 a month for the finished system (`docs/architecture.md` §9). Creating `infra/main` already starts the database, its largest fixed cost.
 
@@ -260,6 +260,8 @@ aws rds stop-db-instance --region us-east-1 --db-instance-identifier youtube-clo
 
 A stopped database still pays for its storage, and AWS starts it again after 7 days.
 
+While the API is off, the results of the conversions wait in a queue for up to 14 days, and are then deleted without a warning. If a video was being processed, switch the API on for about 15 minutes at least every 7 days, for example when AWS starts the database again.
+
 ### Step 10: Address of the site
 CloudFront serves the site, the API and the videos from one address. With the API switched on, from the root of the repository, in Bash:
 
@@ -375,7 +377,140 @@ $tag
 
 Write that tag in `worker_image_tag` and apply `infra/main` again. The plan must only replace the task definition of the worker: 1 to add, 1 to destroy.
 
+### Step 14: Test the queues and their alarms
+Three alarms warn you about videos that are not converted. This step sets each one off with a real message, and checks that the worker switches itself off. Keep the order, because every test needs the `jobs` queue empty. It costs about $0.001. The API and the database can be off.
+
+In Bash (in Git Bash, run `export MSYS_NO_PATHCONV=1` first):
+
+```bash
+JOBS=$(aws sqs get-queue-url --region us-east-1 --queue-name youtube-clone-jobs --query QueueUrl --output text)
+JOBS_DLQ=$(aws sqs get-queue-url --region us-east-1 --queue-name youtube-clone-jobs-dlq --query QueueUrl --output text)
+STATUS_DLQ=$(aws sqs get-queue-url --region us-east-1 --queue-name youtube-clone-status-dlq --query QueueUrl --output text)
+read -r SUBNETS GROUP <<< "$(aws lambda get-function-configuration --region us-east-1 --function-name youtube-clone-dispatcher --query "Environment.Variables.[WORKER_SUBNET_IDS,WORKER_SECURITY_GROUP_ID]" --output text)"
+```
+
+In PowerShell:
+
+```powershell
+$JOBS = aws sqs get-queue-url --region us-east-1 --queue-name youtube-clone-jobs --query QueueUrl --output text
+$JOBS_DLQ = aws sqs get-queue-url --region us-east-1 --queue-name youtube-clone-jobs-dlq --query QueueUrl --output text
+$STATUS_DLQ = aws sqs get-queue-url --region us-east-1 --queue-name youtube-clone-status-dlq --query QueueUrl --output text
+$SUBNETS, $GROUP = (aws lambda get-function-configuration --region us-east-1 --function-name youtube-clone-dispatcher --query "Environment.Variables.[WORKER_SUBNET_IDS,WORKER_SECURITY_GROUP_ID]" --output text) -split "\s+"
+```
+
+The other commands are the same in both. First, the four alarms must show `OK`; new ones can take a few minutes:
+
+```bash
+aws cloudwatch describe-alarms --region us-east-1 --alarm-name-prefix youtube-clone- --query "MetricAlarms[].[AlarmName,StateValue]" --output table
+```
+
+**1. The worker switches itself off.** It needs the image of step 13. Start one with the queue empty:
+
+```bash
+aws ecs run-task --region us-east-1 --cluster youtube-clone --task-definition youtube-clone-worker --count 1 --capacity-provider-strategy "capacityProvider=FARGATE_SPOT,weight=1" --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$GROUP],assignPublicIp=ENABLED}" --query "[tasks[0].lastStatus,failures[0].reason]" --output text
+```
+
+If it shows a reason instead of a status, AWS has no Spot capacity now: try later. After two or three minutes, the logs must show `queue_empty` and `exit` with `"code": 0`, and the second command must show no task:
+
+```bash
+aws logs tail /ecs/youtube-clone-worker --region us-east-1 --since 10m
+aws ecs list-tasks --region us-east-1 --cluster youtube-clone --family youtube-clone-worker --query "taskArns[]" --output text
+```
+
+**2. Three failures.** Send a message, then run the second command **four times**. It shows `1`, `2`, `3` and `None`, because the fourth time SQS moves the message to the DLQ:
+
+```bash
+aws sqs send-message --region us-east-1 --queue-url $JOBS --message-body "test-dlq" --query MessageId --output text
+aws sqs receive-message --region us-east-1 --queue-url $JOBS --visibility-timeout 0 --wait-time-seconds 10 --attribute-names ApproximateReceiveCount --query "Messages[0].Attributes.ApproximateReceiveCount" --output text
+```
+
+The email of `youtube-clone-jobs-dlq` arrives within about 20 minutes: SQS can take 15 to publish the data of a queue that was not in use. **After** the email, empty the DLQ:
+
+```bash
+aws sqs purge-queue --region us-east-1 --queue-url $JOBS_DLQ
+```
+
+**3. DLQ of the results.** The same, with a message sent straight to it. Wait for the email of `youtube-clone-status-dlq` before the second command:
+
+```bash
+aws sqs send-message --region us-east-1 --queue-url $STATUS_DLQ --message-body "test-dlq" --query MessageId --output text
+aws sqs purge-queue --region us-east-1 --queue-url $STATUS_DLQ
+```
+
+**4. A video that waits too long.** Send a message and leave it there. Do not read the queue or start a worker; you can switch your computer off:
+
+```bash
+aws sqs send-message --region us-east-1 --queue-url $JOBS --message-body "test-age" --query MessageId --output text
+```
+
+The email of `youtube-clone-jobs-age` arrives between 2 h and 2 h 20 min later. Then empty the queue. In a new terminal, set the variables again first:
+
+```bash
+aws sqs purge-queue --region us-east-1 --queue-url $JOBS
+```
+
+A few minutes later, the first command of this step shows the four alarms in `OK`. Their return to `OK` sends no email, except for the database one.
+
 **The deployment ends here for now.**
+
+### When an alert arrives
+The emails include your account ID: do not publish them. An alarm sends **one email** when it starts. While it stays in `ALARM`, new failures send no other, so always leave the DLQ empty. An alarm in `OK` does not prove that it is.
+
+Set the DLQ of the email, `youtube-clone-jobs-dlq` or `youtube-clone-status-dlq`. In Bash:
+
+```bash
+DLQ=$(aws sqs get-queue-url --region us-east-1 --queue-name youtube-clone-jobs-dlq --query QueueUrl --output text)
+DLQ_ARN=$(aws sqs get-queue-attributes --region us-east-1 --queue-url $DLQ --attribute-names QueueArn --query Attributes.QueueArn --output text)
+```
+
+In PowerShell:
+
+```powershell
+$DLQ = aws sqs get-queue-url --region us-east-1 --queue-name youtube-clone-jobs-dlq --query QueueUrl --output text
+$DLQ_ARN = aws sqs get-queue-attributes --region us-east-1 --queue-url $DLQ --attribute-names QueueArn --query Attributes.QueueArn --output text
+```
+
+The commands that the steps below mention, the same in both:
+
+```bash
+# See the messages. Reading them in the AWS console hides them for a moment, which can repeat the email
+aws sqs receive-message --region us-east-1 --queue-url $DLQ --max-number-of-messages 10 --visibility-timeout 0 --wait-time-seconds 10 --query "Messages[].Body"
+
+# Send back: returns every message to its original queue, with new attempts
+aws sqs start-message-move-task --region us-east-1 --source-arn $DLQ_ARN
+
+# Count
+aws sqs get-queue-attributes --region us-east-1 --queue-url $DLQ --attribute-names ApproximateNumberOfMessages --query Attributes.ApproximateNumberOfMessages --output text
+
+# Empty: deletes every message, with no way back
+aws sqs purge-queue --region us-east-1 --queue-url $DLQ
+
+# Is there a worker?
+aws ecs list-tasks --region us-east-1 --cluster youtube-clone --family youtube-clone-worker --query "taskArns[]" --output text
+
+# Logs of the worker, the dispatcher and the API
+aws logs tail /ecs/youtube-clone-worker --region us-east-1 --since 1d
+aws logs tail /aws/lambda/youtube-clone-dispatcher --region us-east-1 --since 3h
+aws logs tail /ecs/youtube-clone-api --region us-east-1 --since 1d
+```
+
+**`youtube-clone-jobs-dlq`: a video failed 3 times**
+1. See the messages to know which video it is, and look for it in the logs of the worker, which last 7 days.
+2. `sigterm_received` means that AWS took the Spot capacity back: there is nothing to fix. `failed` shows an error: fix its cause first.
+3. Send the messages back **within 7 days of the upload**, because the uploaded file is deleted then. If a message is not a valid job, empty the DLQ instead.
+4. Count: it must show 0.
+
+**`youtube-clone-jobs-age`: a video has waited more than 2 hours.** The job is deleted 24 h after the upload, so you have about 22 h.
+1. Check if there is a worker. If there is, and its logs show progress, it is only a long queue: do nothing.
+2. If there is none, look at the logs of the dispatcher:
+   * `Could not start the worker` for lack of capacity: wait, it tries again every 5 minutes. For permissions or a quota: fix it.
+   * `Worker started` again and again: the worker dies when it starts. Check `worker_image_tag` and its logs.
+   * Nothing: the 5-minute schedule is not running.
+
+**`youtube-clone-status-dlq`: the API failed 5 times to process a result**
+1. Look for the cause in the logs of the API, and fix it.
+2. With the API and the database on, send the messages back. Do it soon: if the API had been off, those days are subtracted from the 14 that a message lasts.
+3. Count: it must show 0.
 
 ### Remove everything
 `tofu destroy` in `infra/main` deletes the application **and all its data**, including the database and every video, and stops its costs. Nothing can be recovered, so first copy whatever you want to keep. The `bootstrap` stack is meant to stay.

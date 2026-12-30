@@ -3,8 +3,7 @@
 locals {
   dispatcher_name = "youtube-clone-dispatcher"
 
-  # Names shared with worker.tf and with the permissions below. T5.3 creates the
-  # queue, and must use its local.
+  # Names shared with worker.tf, queues.tf and the permissions below.
   worker_name                = "youtube-clone-worker"
   worker_execution_role_name = "youtube-clone-worker-execution"
   worker_task_role_name      = "youtube-clone-worker-task"
@@ -188,7 +187,7 @@ resource "aws_lambda_function" "dispatcher" {
 }
 
 # An event that fails 3 times is sent to the admin by email. It does not cover a
-# worker that cannot be started: the alarm on the age of the jobs queue does (T5.3).
+# worker that cannot be started: the alarm on the age of the jobs queue does (alerts.tf).
 resource "aws_lambda_function_event_invoke_config" "dispatcher" {
   function_name                = aws_lambda_function.dispatcher.function_name
   maximum_retry_attempts       = 2

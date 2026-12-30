@@ -423,14 +423,21 @@ FFmpeg container. Ref: `docs/worker-contract.md` §3 to §5 and §7 (resources a
   - [x] The complete local test passes, with an interruption and its retry (`AGENTS.md`, "Build and test")
   - [x] The resources exist on AWS, with an image of the worker in `worker_image_tag`
 
-### ⬜ T5.3 `jobs` queue and DLQ alarms
+### 🔄 T5.3 `jobs` queue and DLQ alarms
 
-T4.5 already created `status` and its DLQ. Ref: arch §5.1, §5.2 step 4 and §5.3.
+T4.5 already created `status` and its DLQ. Ref: arch §5.1, §5.2 step 4 and §5.3, `docs/setup.md` §4 step 14.
 
 - [ ] `jobs` queue with its DLQ, keeping messages 1 day, with the name of `infra/main/dispatcher.tf`
+- [ ] `status` queue keeping messages 14 days instead of 4, so the results wait while the API is off
 - [ ] Alarms of both DLQs (`jobs` and `status`)
 - [ ] Alarm when the oldest message of `jobs` is more than 2 h old. **Mandatory before T5.4:** without it, a failed `RunTask` would warn nobody
 - [ ] If it creates or changes variables, register them in `docs/setup.md`
+- [ ] **Done when:**
+  - [ ] The plan only adds 5 resources (two queues and three alarms) and changes the retention of `status` in place
+  - [ ] A worker started with the queue empty exits with code 0
+  - [ ] A message received 3 times lands in the DLQ of `jobs`, and its email arrives
+  - [ ] A message in the DLQ of `status` sends an email
+  - [ ] A message that waits more than 2 h in `jobs` sends an email
 
 ### ⬜ T5.4 Dispatcher triggers
 
