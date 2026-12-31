@@ -439,13 +439,18 @@ T4.5 already created `status` and its DLQ. Ref: arch §5.1, §5.2 step 4 and §5
   - [x] A message in the DLQ of `status` sends an email
   - [x] A message that waits more than 2 h in `jobs` sends an email
 
-### ⬜ T5.4 Dispatcher triggers
+### 🔄 T5.4 Dispatcher triggers
 
-Both target the dispatcher Lambda. Ref: arch §5.2 step 1.
+Both target the dispatcher Lambda. Ref: arch §5.2 step 1, `docs/setup.md` §4 step 15.
 
 - [ ] **First step:** check that the alarm on the age of `jobs` (T5.3) exists. Do not create the triggers without it
 - [ ] S3 event notification on `raw/`
 - [ ] EventBridge rule `rate(5 minutes)`
+- [ ] **Done when:**
+  - [ ] The plan shows 5 to add, 0 to change and 0 to destroy
+  - [ ] The rule runs the dispatcher every 5 minutes, and with the queue empty no worker starts
+  - [ ] With the rule paused, `tofu plan` shows no changes
+  - [ ] An upload starts its conversion by itself
 
 ### Phase 5 done when
 

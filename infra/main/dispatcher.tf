@@ -1,5 +1,5 @@
 # Dispatcher Lambda: accepts uploads and starts the worker (arch section 5.2,
-# docs/worker-contract.md sections 2 and 7). Nothing invokes it until T5.4.
+# docs/worker-contract.md sections 2 and 7). What calls it is in triggers.tf.
 locals {
   dispatcher_name = "youtube-clone-dispatcher"
 

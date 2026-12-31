@@ -31,7 +31,7 @@ The job message stays in the `jobs` queue until the worker finishes. That is wha
 
 It has two triggers.
 
-**S3 event** (`ObjectCreated` on `raw/`):
+**S3 event** (`ObjectCreated:Post`, prefix `raw/`, suffix `.mp4`):
 1. Check the key and read the object's metadata. Log it and stop if the key is not `raw/{videoId}.mp4`, if either signed field is missing or not valid, or if `upload-deadline` is already past (compared with the current time, not the event's). The backend always signs both fields, so that file is not a valid upload.
 2. Claim the video: write `claims/{videoId}` in the raw bucket with `If-None-Match: *`. The content is the `sequencer` of the S3 event.
 3. If S3 answers 412, a claim already exists. Same `sequencer`: Lambda is retrying this event, so continue. Different one: the file was uploaded again, so stop.

@@ -89,8 +89,10 @@ Two Standard queues, each with its own DLQ and DLQ alarm (5.2 step 4):
 ### 5.2 Flow
 1. **Triggers of the dispatcher Lambda:**
    * `s3:ObjectCreated:Post` on `raw-videos` (prefix `raw/`, suffix `.mp4`).
-   * An EventBridge **rule** with `rate(5 minutes)`. It is not EventBridge Scheduler: a rule needs no extra role.
-   * Both invoke the Lambda asynchronously, allowed by Lambda resource-based permissions for `s3.amazonaws.com` and `events.amazonaws.com`.
+   * An EventBridge **rule** with `rate(5 minutes)`. It is not EventBridge Scheduler: a rule needs no extra role. It is paused and resumed outside OpenTofu (`docs/setup.md` §4 step 15), so its code does not set `state`. Editing the rule can resume it.
+   * Both invoke the Lambda asynchronously, allowed by Lambda resource-based permissions: `s3.amazonaws.com` only for the ARN of `raw-videos` **and** this account, because the ARN of a bucket has no account ID; `events.amazonaws.com` only for the ARN of the rule.
+   * **No loop:** the dispatcher writes only under `claims/`, with PUT, and the worker cannot write to `raw-videos`.
+   * **Order:** the two permissions are created after the worker and the alarms, and the triggers after the permissions, so an apply that stops halfway leaves nothing active without its alarms.
 2. **Dispatcher Lambda** (Python, zip package):
    * Behavior: `docs/worker-contract.md` §2.
    * IAM: exactly the dispatcher permissions of `docs/worker-contract.md` §7, nothing else.

@@ -15,7 +15,7 @@ A video sharing site: a web page, an API (`backend/`), a PostgreSQL database and
 
 The **state** is the file where OpenTofu remembers what it created. It can hold sensitive values, so it lives in a private bucket and never in git.
 
-**What works today:** the backend on your computer, the `bootstrap` stack, and the network, database, buckets, queues and API of `main`, with one public address for the site, the API and the videos. **What does not work yet:** there is no video conversion or web page. Section 6 lists what each of those will ask you for.
+**What works today:** the backend on your computer, the `bootstrap` stack, and the network, database, buckets, queues, API and video conversion of `main`, with one public address for the site, the API and the videos. **What does not work yet:** there is no web page. Section 6 lists what it will ask you for.
 
 **Cost:** about $25 a month for the finished system (`docs/architecture.md` §9). Creating `infra/main` already starts the database, its largest fixed cost.
 
@@ -186,7 +186,7 @@ cd infra/main
 cp terraform.tfvars.example terraform.tfvars
 ```
 
-Fill in `terraform.tfvars`. You have no images yet, so write `none` in `api_image_tag` and `worker_image_tag`: the API is created switched off, and nothing starts the worker. Then:
+Fill in `terraform.tfvars`. You have no images yet, so write `none` in `api_image_tag` and `worker_image_tag`: the API is created switched off, and without it nobody can upload a video. Then:
 
 ```bash
 tofu init -backend-config="bucket=youtube-clone-<account-id>"
@@ -326,7 +326,7 @@ aws cloudwatch list-metrics --region us-east-1 --namespace AWS/RDS --metric-name
 ```
 
 ### Step 12: Test the dispatcher
-The dispatcher is the function that will queue each upload and start its conversion. Nothing calls it yet. This test calls it without an event, so it fails before doing anything, which lets you test its failure email for free.
+The dispatcher is the function that queues each upload and starts its conversion. This test calls it without an event, so it fails before doing anything, which lets you test its failure email for free.
 
 In Bash (in Git Bash, run `export MSYS_NO_PATHCONV=1` first):
 
@@ -340,14 +340,14 @@ In PowerShell:
 aws lambda invoke --region us-east-1 --function-name youtube-clone-dispatcher --invocation-type Event "$env:TEMP\dispatcher.json"
 ```
 
-It answers `"StatusCode": 202`. AWS tries three times in about 4 minutes and then sends one email. To see the three attempts, which end with `ValueError: Unknown event`:
+It answers `"StatusCode": 202`. AWS tries three times in about 4 minutes and then sends one email. To see the three attempts, which end with `ValueError: Unknown event`, among the runs of every 5 minutes (step 15):
 
 ```bash
 aws logs tail /aws/lambda/youtube-clone-dispatcher --region us-east-1 --since 15m
 ```
 
 ### Step 13: Worker image
-The worker converts the videos. Nothing starts it yet, so for now this only prepares its image. From the root of the repository, with your changes committed, in Bash:
+The worker converts the videos. The dispatcher starts it when there is one, so it needs its image before the first upload. From the root of the repository, with your changes committed, in Bash:
 
 ```bash
 REPOSITORY=$(tofu -chdir=infra/main output -raw worker_repository_url)
@@ -380,7 +380,13 @@ Write that tag in `worker_image_tag` and apply `infra/main` again. The plan must
 ### Step 14: Test the queues and their alarms
 Three alarms warn you about videos that are not converted. This step sets each one off with a real message, and checks that the worker switches itself off. Keep the order, because every test needs the `jobs` queue empty. It costs about $0.001. The API and the database can be off.
 
-If you created `infra/main` before these queues and alarms existed, plan and apply it first. The plan must show 5 to add, 3 to change and 0 to destroy. The changes are the `status` queue, which now keeps messages 14 days, and the policies of the dispatcher and the worker: they appear because they depend on that queue, but their content does not change. That is why the apply can end with only 1 changed.
+If you created `infra/main` before these queues and alarms existed, plan and apply it first. The plan must not destroy anything.
+
+**First of all, pause the 5-minute check** (step 15). Otherwise it would start workers for the test messages. The command is the same in Bash and PowerShell:
+
+```bash
+aws events disable-rule --region us-east-1 --name youtube-clone-dispatcher-schedule
+```
 
 In Bash (in Git Bash, run `export MSYS_NO_PATHCONV=1` first):
 
@@ -458,7 +464,80 @@ aws sqs purge-queue --region us-east-1 --queue-url $JOBS
 
 A few minutes later, the first command of this step shows the four alarms in `OK`. Their return to `OK` sends no email, except for the database one.
 
+Finally, with the `jobs` queue empty, **resume the check**:
+
+```bash
+aws events enable-rule --region us-east-1 --name youtube-clone-dispatcher-schedule
+```
+
+### Step 15: Convert a video
+Two things call the dispatcher: each new upload, and a check every 5 minutes that starts a worker if there are videos waiting. `infra/main` creates both, already active. The check costs about $0.01 a month.
+
+If you created `infra/main` before they existed, empty the `jobs` queue (step 14), then plan and apply. The plan must show 5 to add, 0 to change and 0 to destroy.
+
+**Test it.** You need the images of steps 8 and 13, and the API switched on (step 9). A 30 s video costs less than $0.01:
+
+1. Upload a short MP4 with the page of section 5, "Upload check".
+2. Follow it in the logs. The dispatcher shows `queued` and `Worker started`; the worker ends with `job_finished` and `TRANSCODE_COMPLETE`. It takes two to four minutes:
+   ```bash
+   aws logs tail /aws/lambda/youtube-clone-dispatcher --region us-east-1 --since 15m
+   aws logs tail /ecs/youtube-clone-worker --region us-east-1 --since 15m
+   ```
+3. The logs of the API (step 9) show `TRANSCODE_COMPLETE applied`.
+
+**Pause and resume the check.** OpenTofu ignores this change. While it is paused, a conversion that is interrupted or cannot start is not tried again:
+
+```bash
+aws events disable-rule --region us-east-1 --name youtube-clone-dispatcher-schedule
+aws events enable-rule --region us-east-1 --name youtube-clone-dispatcher-schedule
+```
+
+This shows `ENABLED` or `DISABLED`:
+
+```bash
+aws events describe-rule --region us-east-1 --name youtube-clone-dispatcher-schedule --query State --output text
+```
+
 **The deployment ends here for now.**
+
+### Stop every conversion now
+Use this if something costs more than it should. Keep the order: if you stop the workers first, the check can start another one.
+
+The first three commands are the same in Bash and PowerShell. They pause the check, block the dispatcher, and switch the API off so that nobody gets a new upload permission:
+
+```bash
+aws events disable-rule --region us-east-1 --name youtube-clone-dispatcher-schedule
+aws lambda put-function-concurrency --region us-east-1 --function-name youtube-clone-dispatcher --reserved-concurrent-executions 0
+aws ecs update-service --region us-east-1 --cluster youtube-clone --service youtube-clone-api --desired-count 0
+```
+
+If AWS rejects the second one, continue: the permissions that were already signed can still start conversions, but for 15 minutes at most.
+
+Then stop the workers. In Bash:
+
+```bash
+for TASK in $(aws ecs list-tasks --region us-east-1 --cluster youtube-clone --family youtube-clone-worker --query "taskArns[]" --output text); do
+  aws ecs stop-task --region us-east-1 --cluster youtube-clone --task "$TASK" --query "task.desiredStatus" --output text
+done
+```
+
+In PowerShell:
+
+```powershell
+$tasks = aws ecs list-tasks --region us-east-1 --cluster youtube-clone --family youtube-clone-worker --query "taskArns[]" --output json | ConvertFrom-Json
+foreach ($task in $tasks) {
+  aws ecs stop-task --region us-east-1 --cluster youtube-clone --task $task --query "task.desiredStatus" --output text
+}
+```
+
+The videos that were waiting stay in the `jobs` queue for one day and are then deleted. To go back to normal, run these and switch the API on (step 9):
+
+```bash
+aws lambda delete-function-concurrency --region us-east-1 --function-name youtube-clone-dispatcher
+aws events enable-rule --region us-east-1 --name youtube-clone-dispatcher-schedule
+```
+
+While the dispatcher is blocked, `tofu plan` shows a change in its reserved concurrency. Applying it removes the block.
 
 ### When an alert arrives
 The emails include your account ID: do not publish them. An alarm sends **one email** when it starts. While it stays in `ALARM`, new failures send no other, so always leave the DLQ empty. An alarm in `OK` does not prove that it is.
@@ -514,7 +593,7 @@ aws logs tail /ecs/youtube-clone-api --region us-east-1 --since 1d
 2. If there is none, look at the logs of the dispatcher:
    * `Could not start the worker` for lack of capacity: wait, it tries again every 5 minutes. For permissions or a quota: fix it.
    * `Worker started` again and again: the worker dies when it starts. Check `worker_image_tag` and its logs.
-   * Nothing: the 5-minute schedule is not running.
+   * Nothing: the 5-minute check is not running. See its state and resume it (step 15).
 
 **`youtube-clone-status-dlq`: the API failed 5 times to process a result**
 1. Look for the cause in the logs of the API, and fix it.
@@ -587,7 +666,7 @@ OpenTofu fills in all of them: **do not write them anywhere**. The local tests u
 | `STATUS_QUEUE_URL` | Queue that tells the API the result | Calculated from `aws_account_id` | No |
 
 ### Upload check (optional)
-`spikes/upload-check` is a local page that tests real uploads against the deployed API and the raw bucket: S3 must reject an upload permission that was changed and accept the original one. It needs all the steps of section 4, with the API switched on.
+`spikes/upload-check` is a local page that tests real uploads against the deployed API and the raw bucket: S3 must reject an upload permission that was changed and accept the original one. It needs all the steps of section 4, with the API switched on. The valid upload starts a real conversion (step 15).
 
 Copy `spikes/upload-check/.env.example` to `spikes/upload-check/.env`, which is never committed, and fill it in. Both values come from the Firebase project of `firebase_project_id`: Project settings, General, Your apps. Register a web app if there is none.
 
@@ -640,6 +719,7 @@ These values do not exist in the code today. The task that creates each one move
 | `Not authorized to perform sts:AssumeRoleWithWebIdentity` in GitHub Actions | The role does not trust your repository. Check the four `github_*` values, including upper and lower case, that the repository uses the subject format with IDs (step 1), and that the workflow runs from `main` |
 | `tofu init` cannot find the bucket | Step 4 is missing, the name is different, or you are signed in to another account |
 | The apply says that the role of the dispatcher cannot call `Publish` on SNS | The new permission was not active yet. Wait a minute, then plan and apply again |
+| The apply says `Unable to validate the following destination configurations` | S3 did not see its new permission on the dispatcher yet. Wait a minute, then plan and apply again |
 | `tofu` asks for a value on the screen | It is missing from `terraform.tfvars` |
 | `tofu` in `infra/main` refuses the account | You are signed in to an account other than `aws_account_id` |
 | The bootstrap apply says that a resource already exists | Import it (step 5) |
