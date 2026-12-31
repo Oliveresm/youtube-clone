@@ -99,7 +99,12 @@ npm run dev
 
 Open `http://localhost:5173`. The site sends its `/api` requests to `http://localhost:8080`, so start the backend too when a page needs data. With it running, `http://localhost:5173/api/actuator/health` answers `UP`. To use your deployed site instead of the local API, set `DEV_SITE_ORIGIN` (section 5).
 
-**Tests and build.** Neither needs the backend:
+**Optional: sign in on the site.** Create a Firebase project (section 4, step 2). Then:
+1. In the Firebase console, check that `localhost` is in Authentication, Settings, Authorized domains.
+2. Create `frontend/.env` with the two `VITE_FIREBASE_*` values (section 5, "Variables of the site") and restart `npm run dev`.
+3. Start the API with `FIREBASE_PROJECT_ID` of the same project, as explained above. To be an administrator too, set `ADMIN_FIREBASE_UIDS` (section 5) in the same terminal.
+
+**Tests and build.** Neither needs the backend. The build needs the two `VITE_FIREBASE_*` values, and stops without them:
 
 ```bash
 npm test
@@ -143,6 +148,7 @@ Your repository must use the subject format **with IDs**, because the AWS roles 
 1. Create a project in the [Firebase console](https://console.firebase.google.com).
 2. In Authentication, enable the **Google** sign-in provider.
 3. Write down the **project ID** from Project settings. It is not the project name or the project number.
+4. In Project settings, General, Your apps, register a **web app**, without Firebase Hosting. Its `apiKey` and `authDomain` are the values of the site (section 5).
 
 No service account or private key is needed. Do not create one.
 
@@ -688,11 +694,15 @@ OpenTofu fills in all of them: **do not write them anywhere**. The local tests u
 | `STATUS_QUEUE_URL` | Queue that tells the API the result | Calculated from `aws_account_id` | No |
 
 ### Variables of the site
-Only for development on your computer. To set it, copy `frontend/.env.example` to `frontend/.env`, which is never committed, replace the `<...>` and restart `npm run dev`. Without that file, or with an empty value, everything is local.
+Copy `frontend/.env.example` to `frontend/.env`, which is never committed, replace or empty **every** `<...>`, and restart `npm run dev`. Without that file, everything is local and there is no sign-in.
+
+The `VITE_*` values end up in the browser of every visitor: never write a secret in one. They must come from the same Firebase project as `FIREBASE_PROJECT_ID`; otherwise the API rejects the sign-in.
 
 | Name | What it is for | Where you write it | Where you get it | Secret | Required |
 |---|---|---|---|---|---|
-| `DEV_SITE_ORIGIN` | Sends `/api` and `/videos` to your deployed site instead of your computer | `frontend/.env` | Output `site_url` (section 4, step 10), exactly as printed. Vite does not start with any other kind of address, because your sign-in token travels to it | No, but private | No |
+| `VITE_FIREBASE_API_KEY` | Identifies the Firebase project | `frontend/.env` | `apiKey` of the web app (section 4, step 2) | No, public | To sign in, and for `npm run build` |
+| `VITE_FIREBASE_AUTH_DOMAIN` | Address of the sign-in window | `frontend/.env` | `authDomain` of the same web app, without `https://` | No, public | To sign in, and for `npm run build` |
+| `DEV_SITE_ORIGIN` | Only for development. Sends `/api` and `/videos` to your deployed site instead of your computer | `frontend/.env` | Output `site_url` (section 4, step 10), exactly as printed. Vite does not start with any other kind of address, because your sign-in token travels to it | No, but private | No |
 
 ### Upload check (optional)
 `spikes/upload-check` is a local page that tests real uploads against the deployed API and the raw bucket: S3 must reject an upload permission that was changed and accept the original one. It needs all the steps of section 4, with the API switched on. The valid upload starts a real conversion (step 15).
@@ -734,7 +744,6 @@ These values do not exist in the code today. The task that creates each one move
 
 | Value | What it is for | Task |
 |---|---|---|
-| `VITE_*` (to be decided) | Firebase web configuration, public by design | T6.2 |
 | GitHub secrets or variables for deployments (to be decided) | CI/CD | T7.1, T7.1b, T7.2 |
 
 ## 7. Common problems
@@ -745,6 +754,8 @@ These values do not exist in the code today. The task that creates each one move
 | The API says that port `8080` was already in use | The same. Close the other program, or start the API on another port as shown below |
 | `npm run dev` says that port `5173` is already in use, or that it found another Vite process | Another terminal or program, such as the upload check, uses it. Close it. This port cannot change: it is the only local address that the bucket for uploads accepts |
 | `npm run dev` says that `DEV_SITE_ORIGIN is not valid` | Fix or empty the value in `frontend/.env` (section 5) |
+| `npm run dev` or `npm run build` says that a `VITE_FIREBASE_*` value is `missing or not valid` | Write both values in `frontend/.env`. Only `npm run dev` also accepts both empty (section 5) |
+| You sign in on your computer and the site says "Tu sesión terminó" | The API does not accept your Firebase project. Start it with `FIREBASE_PROJECT_ID` of the same project as the site (section 3) |
 | `/api` answers 502 on port `5173` | The API is not running on port `8080` (section 3) |
 | The API says that a variable `is missing` | You started it without the `local` profile (section 3) |
 | `Not authorized to perform sts:AssumeRoleWithWebIdentity` in GitHub Actions | The role does not trust your repository. Check the four `github_*` values, including upper and lower case, that the repository uses the subject format with IDs (step 1), and that the workflow runs from `main` |

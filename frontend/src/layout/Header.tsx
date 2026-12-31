@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 import { text } from '../text';
 import styles from './Header.module.css';
 import { ThemeButton } from './ThemeButton';
+import { UserMenu } from './UserMenu';
 
 export function Header() {
   return (
@@ -9,7 +10,10 @@ export function Header() {
       <Link to="/" className={styles.name}>
         {text.siteName}
       </Link>
-      <ThemeButton />
+      <div className={styles.actions}>
+        <ThemeButton />
+        <UserMenu />
+      </div>
     </header>
   );
 }

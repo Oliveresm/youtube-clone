@@ -6,6 +6,8 @@ import { MyVideos } from './pages/MyVideos';
 import { NotFound } from './pages/NotFound';
 import { Upload } from './pages/Upload';
 import { Watch } from './pages/Watch';
+import { RequireAdmin } from './session/RequireAdmin';
+import { RequireUser } from './session/RequireUser';
 
 // No route may start with /api or /videos: CloudFront sends those elsewhere
 export const routes: RouteObject[] = [
@@ -14,9 +16,14 @@ export const routes: RouteObject[] = [
     children: [
       { path: '/', element: <Home /> },
       { path: '/watch', element: <Watch /> },
-      { path: '/upload', element: <Upload /> },
-      { path: '/my-videos', element: <MyVideos /> },
-      { path: '/admin', element: <Admin /> },
+      {
+        element: <RequireUser />,
+        children: [
+          { path: '/upload', element: <Upload /> },
+          { path: '/my-videos', element: <MyVideos /> },
+        ],
+      },
+      { element: <RequireAdmin />, children: [{ path: '/admin', element: <Admin /> }] },
       { path: '*', element: <NotFound /> },
     ],
   },

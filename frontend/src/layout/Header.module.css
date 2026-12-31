@@ -7,6 +7,12 @@
   border-bottom: 1px solid var(--border);
 }
 
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
 .name {
   color: var(--text);
   font-size: 1.25rem;

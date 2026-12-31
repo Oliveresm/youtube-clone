@@ -10,7 +10,7 @@ Pages and behavior of the site. Requests, responses and error codes are in `api-
 * Interface text in Spanish, all in one file. Code in English.
 * Name: **YouTube Clone**. It does not use YouTube's logo, and the footer says "Proyecto escolar, sin relación con YouTube".
 
-Configuration comes from `VITE_*` variables at build time (Firebase web config). These values are public by design; nothing secret goes in the frontend. Which values to provide: `setup.md`.
+Configuration comes from `VITE_*` variables at build time (Firebase web config). These values are public by design; nothing secret goes in the frontend. Which values to provide: `setup.md`. Without them, the development server starts with a warning and the sign-in button explains that it is not configured; the build stops.
 
 ## 2. Pages
 
@@ -88,6 +88,7 @@ Deleting asks for confirmation and warns that the upload slot is not returned.
 * Google sign-in with `signInWithPopup`. Firebase keeps the session and refreshes the token.
 * Every API call asks the SDK for the current token (`getIdToken()`), never for a stored copy. On a 401, refresh the token once and retry; if it fails again, sign out.
 * The token is sent only to `/api`, never to S3.
+* When the account changes, the page starts again with no data of the previous one.
 
 ## 4. API errors
 
@@ -95,6 +96,7 @@ The text depends on `code`. Unknown codes and network failures show "Algo salió
 
 | Code | Text |
 |---|---|
+| `UNAUTHENTICATED`, after the retry of section 3 | Tu sesión terminó. Vuelve a iniciar sesión |
 | `EMAIL_NOT_VERIFIED` | Tu cuenta de Google no tiene el correo verificado |
 | `UPLOADS_DISABLED` | Las subidas están desactivadas por ahora |
 | `UPLOAD_NOT_ALLOWED` | Tu cuenta no puede subir videos |
@@ -106,6 +108,8 @@ The text depends on `code`. Unknown codes and network failures show "Algo salió
 | `VALIDATION_FAILED` | Each message of `fieldErrors` next to its field |
 | `VIDEO_NOT_FINISHED` | Espera a que el video termine de procesarse para borrarlo |
 | `VIDEO_NOT_READY`, `MODERATION_FINAL` | Este video cambió de estado. Actualiza la página |
+
+If the browser blocks the sign-in window: "El navegador bloqueó la ventana de Google. Permite las ventanas emergentes e intenta de nuevo". If the user closes it, nothing is shown. Any other failure of the sign-in shows the general text.
 
 Every list has a loading, an empty and an error state.
 

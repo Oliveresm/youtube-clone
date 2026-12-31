@@ -1,0 +1,7 @@
+.message {
+  color: var(--danger);
+}
+
+.link {
+  color: var(--accent);
+}

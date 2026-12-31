@@ -11,11 +11,11 @@ This file only orders the work. Rules are in `AGENTS.md`, design in `docs/archit
 | 3. Backend | ✅ Done | 8 of 8 |
 | 4. Infrastructure | ✅ Done | 8 of 8 |
 | 5. Transcoding pipeline | ✅ Done | 4 of 4 (spike 6 done) |
-| 6. Frontend | 🔄 In progress | 1 of 11 |
+| 6. Frontend | 🔄 In progress | 2 of 11 |
 | 7. CI/CD and hardening | ⬜ To do | 0 of 8 |
 | 8. Social features | ⬜ To do | 0 of 5 |
 
-**Next task:** T6.2 Session and API client (Phase 6, frontend).
+**Next task:** T6.3 Local test data (Phase 6, frontend).
 
 **Deadline:** the AWS free plan ends on **March 29, 2027**. Decide what to do before March 1 (T7.5), and finish before the end what needs AWS: T6.8, T6.10, T6.11 and Phase 7.
 
@@ -518,7 +518,7 @@ Depends on `docs/frontend-spec.md` (D3). T6.1 to T6.9 are built on the user's co
 - [x] The four manual tests give the expected result
 - [x] `docs/setup.md` and `frontend/.env.example` have the new variable
 
-### ⬜ T6.2 Session and API client
+### ✅ T6.2 Session and API client
 
 **Goal:** sign in with Google, and one shared way to call the API with the token and show its errors.
 
@@ -538,26 +538,26 @@ Depends on `docs/frontend-spec.md` (D3). T6.1 to T6.9 are built on the user's co
 
 **Steps:**
 - [x] **User:** add the CloudFront domain to the Firebase authorized domains (`docs/setup.md` §4 step 10)
-- [ ] **User:** check that `localhost` is there too, and copy the web configuration of the Firebase project
-- [ ] Add the Firebase SDK and its `VITE_*` variables, with a clear message if one is missing
-- [ ] Add the API client with the token, the retry and the errors by `code`
-- [ ] Add TanStack Query, the button, the avatar menu and the sign-in prompt
-- [ ] Register the variables in `frontend/.env.example`, and move them from §6 to §5 in `docs/setup.md`
+- [x] **User:** check that `localhost` is there too, and copy the web configuration of the Firebase project
+- [x] Add the Firebase SDK and its `VITE_*` variables, with a clear message if one is missing
+- [x] Add the API client with the token, the retry and the errors by `code`
+- [x] Add TanStack Query, the button, the avatar menu and the sign-in prompt
+- [x] Register the variables in `frontend/.env.example`, and move them from §6 to §5 in `docs/setup.md`
 
 **Automatic tests** (with a fake Firebase and a fake API):
-- [ ] The token is sent to `/api`, and no request goes out with a stored copy of it
-- [ ] A 401 refreshes the token once; a second 401 signs out
-- [ ] Each `code` shows its text; an unknown one, or none, shows the general message with a retry button
-- [ ] A private page asks for the sign-in and then continues
+- [x] The token is sent to `/api`, and no request goes out with a stored copy of it
+- [x] A 401 refreshes the token once; a second 401 signs out
+- [x] Each `code` shows its text; an unknown one, or none, shows the general message with a retry button
+- [x] A private page asks for the sign-in and then continues
 
 **Manual tests (user),** with `FIREBASE_PROJECT_ID` and your UID in `ADMIN_FIREBASE_UIDS` for the local API (`docs/setup.md` §3 and §5):
-- [ ] Sign in: your avatar and "Administración" appear, and stay after a reload
-- [ ] Sign out and open `/my-videos`: it asks you to sign in and then shows the page
-- [ ] Stop the API and reload: the general error appears, not a blank page
+- [x] Sign in: your avatar and "Administración" appear, and stay after a reload
+- [x] Sign out and open `/my-videos`: it asks you to sign in and then shows the page
+- [x] Stop the API and reload `/my-videos`: the general error appears, not a blank page
 
 **Done when:**
-- [ ] `npm test` and `npm run build` pass, and the manual tests give the expected result
-- [ ] The variables are in `docs/setup.md` and `frontend/.env.example`
+- [x] `npm test` and `npm run build` pass, and the manual tests give the expected result
+- [x] The variables are in `docs/setup.md` and `frontend/.env.example`
 
 ### ⬜ T6.3 Local test data
 
@@ -927,6 +927,7 @@ The repository is public, so **everything a workflow prints is public**: no acco
 * Commands: `AGENTS.md`, "Build and test"
 * Read-only permissions and no secrets, so a pull request from a fork gets nothing. Never `pull_request_target`
 * `validate` uses `tofu init -backend=false`
+* The build of `frontend/` stops without its `VITE_*` values: give it invented ones
 
 **Steps:**
 - [ ] Add the workflow, with one job per folder and exact versions of the actions
