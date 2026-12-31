@@ -15,7 +15,7 @@ A video sharing site: a web page, an API (`backend/`), a PostgreSQL database and
 
 The **state** is the file where OpenTofu remembers what it created. It can hold sensitive values, so it lives in a private bucket and never in git.
 
-**What works today:** the backend and an empty site on your computer, the `bootstrap` stack, and the network, database, buckets, queues, API and video conversion of `main`, with one public address for the site, the API and the videos. **What does not work yet:** the pages of the site have no content, and the site is not published on AWS. Section 6 lists what it will ask you for.
+**What works today:** the backend and an empty site on your computer, with test videos in the local database, the `bootstrap` stack, and the network, database, buckets, queues, API and video conversion of `main`, with one public address for the site, the API and the videos. **What does not work yet:** the pages of the site have no content, and the site is not published on AWS. Section 6 lists what it will ask you for.
 
 **Cost:** about $25 a month for the finished system (`docs/architecture.md` §9). Creating `infra/main` already starts the database, its largest fixed cost.
 
@@ -103,6 +103,23 @@ Open `http://localhost:5173`. The site sends its `/api` requests to `http://loca
 1. In the Firebase console, check that `localhost` is in Authentication, Settings, Authorized domains.
 2. Create `frontend/.env` with the two `VITE_FIREBASE_*` values (section 5, "Variables of the site") and restart `npm run dev`.
 3. Start the API with `FIREBASE_PROJECT_ID` of the same project, as explained above. To be an administrator too, set `ADMIN_FIREBASE_UIDS` (section 5) in the same terminal.
+
+**Optional: test videos.** Two commands let you test the pages without AWS. They are the same in Bash and PowerShell, and each one starts from the root of the repository. `DEV_SITE_ORIGIN` must be empty.
+
+1. Sign in on the site once, with the API running, because part of the videos will be yours. Then load videos in every state into the local database:
+   ```bash
+   cd backend
+   docker compose run --rm test-data
+   ```
+   It ends with a table of the videos it created. They belong to the newest account that signed in and to an invented user. Run it again whenever you want them back as they were: it replaces only its own videos. After about 2 hours with the API running, the unfinished uploads become failed ones, as in the real system.
+2. Create the sample that the site plays for every video, 30 seconds long. The first time takes a few minutes, because it builds the image of the worker:
+   ```bash
+   cd worker
+   docker compose run --rm --build sample
+   ```
+   It is stored in `frontend/sample-video/`, which is never committed or published.
+
+To check them, `http://localhost:5173/api/videos` shows 20 videos and a `nextCursor`. The `playbackUrl` of any of them, opened on port `5173`, downloads a playlist.
 
 **Tests and build.** Neither needs the backend. The build needs the two `VITE_FIREBASE_*` values, and stops without them:
 
@@ -757,6 +774,9 @@ These values do not exist in the code today. The task that creates each one move
 | `npm run dev` or `npm run build` says that a `VITE_FIREBASE_*` value is `missing or not valid` | Write both values in `frontend/.env`. Only `npm run dev` also accepts both empty (section 5) |
 | You sign in on your computer and the site says "Tu sesión terminó" | The API does not accept your Firebase project. Start it with `FIREBASE_PROJECT_ID` of the same project as the site (section 3) |
 | `/api` answers 502 on port `5173` | The API is not running on port `8080` (section 3) |
+| `test-data` says `Nobody has signed in yet` | Sign in on the local site first (section 3) |
+| `test-data` says `relation "users" does not exist` | The API creates the tables when it starts. Start it once (section 3) |
+| `npm run dev` says `There is no sample video` | Only a warning: videos do not play until you create the sample (section 3) |
 | The API says that a variable `is missing` | You started it without the `local` profile (section 3) |
 | `Not authorized to perform sts:AssumeRoleWithWebIdentity` in GitHub Actions | The role does not trust your repository. Check the four `github_*` values, including upper and lower case, that the repository uses the subject format with IDs (step 1), and that the workflow runs from `main` |
 | `tofu init` cannot find the bucket | Step 4 is missing, the name is different, or you are signed in to another account |

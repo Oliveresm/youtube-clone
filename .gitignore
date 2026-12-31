@@ -91,6 +91,8 @@ buildNumber.properties
 node_modules/
 dist/
 dist-ssr/
+# Video de muestra del modo local (docs/setup.md, seccion 3)
+frontend/sample-video/
 coverage/
 *.local
 vite.config.*.timestamp-*

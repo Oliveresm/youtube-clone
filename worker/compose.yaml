@@ -45,3 +45,17 @@ services:
     environment: *aws
     network_mode: service:elasticmq
     depends_on: [elasticmq, s3]
+
+  # Sample video for the local site. Usage: docker compose run --rm --build sample (docs/setup.md section 3)
+  sample:
+    profiles: [sample]
+    build: { context: ., target: test }
+    image: youtube-clone-worker-test
+    command: ["python", "tests/sample.py"]
+    environment:
+      PYTHONPATH: /app
+    # On Linux, Docker creates the folder for root
+    user: "0:0"
+    network_mode: none
+    volumes:
+      - ../frontend/sample-video:/sample

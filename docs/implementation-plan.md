@@ -11,11 +11,11 @@ This file only orders the work. Rules are in `AGENTS.md`, design in `docs/archit
 | 3. Backend | ✅ Done | 8 of 8 |
 | 4. Infrastructure | ✅ Done | 8 of 8 |
 | 5. Transcoding pipeline | ✅ Done | 4 of 4 (spike 6 done) |
-| 6. Frontend | 🔄 In progress | 2 of 11 |
+| 6. Frontend | 🔄 In progress | 3 of 11 |
 | 7. CI/CD and hardening | ⬜ To do | 0 of 8 |
 | 8. Social features | ⬜ To do | 0 of 5 |
 
-**Next task:** T6.3 Local test data (Phase 6, frontend).
+**Next task:** T6.4 Home (Phase 6, frontend).
 
 **Deadline:** the AWS free plan ends on **March 29, 2027**. Decide what to do before March 1 (T7.5), and finish before the end what needs AWS: T6.8, T6.10, T6.11 and Phase 7.
 
@@ -559,7 +559,7 @@ Depends on `docs/frontend-spec.md` (D3). T6.1 to T6.9 are built on the user's co
 - [x] `npm test` and `npm run build` pass, and the manual tests give the expected result
 - [x] The variables are in `docs/setup.md` and `frontend/.env.example`
 
-### ⬜ T6.3 Local test data
+### ✅ T6.3 Local test data
 
 **Goal:** videos in every state in the local database, and a sample video, so that the pages can be tested without AWS.
 
@@ -580,22 +580,22 @@ Depends on `docs/frontend-spec.md` (D3). T6.1 to T6.9 are built on the user's co
 * The cleanup job changes old unfinished videos (`docs/limits-and-abuse.md` §4), so their dates must be recent
 
 **Steps:**
-- [ ] Write the script: every state, failure reason and moderation status; more than 20 public videos; a long title and a description with line breaks and HTML tags
-- [ ] Give part of the videos to the last user that signed in and the rest to an invented one. Running it again replaces its own videos
-- [ ] Create the sample with the FFmpeg of the worker image, in a folder that Git ignores
-- [ ] In local mode, serve that sample for every video id, and 404 for a missing file
-- [ ] Explain both commands in `docs/setup.md` §3, in Bash and PowerShell
+- [x] Write the script: every state, failure reason and moderation status; more than 20 public videos; a long title and a description with line breaks and HTML tags
+- [x] Give part of the videos to the newest account that signed in (the database does not store the last sign-in) and the rest to an invented one. Running it again replaces its own videos
+- [x] Create the sample with the FFmpeg of the worker image, in a folder that Git ignores
+- [x] In local mode, serve that sample for every video id, and 404 for a missing file
+- [x] Explain both commands in `docs/setup.md` §3, in Bash and PowerShell
 
 **Automatic tests:**
-- [ ] The script runs twice on a database with every migration, and leaves the same videos
+- [x] The script runs twice on a database with every migration, and leaves the same videos
 
 **Manual tests (user):**
-- [ ] Sign in, load the data and open `http://localhost:5173/api/videos`: it shows 20 videos and a `nextCursor`
-- [ ] Open the `playbackUrl` of one of them on port 5173: the playlist is downloaded
+- [x] Sign in, load the data and open `http://localhost:5173/api/videos`: it shows 20 videos and a `nextCursor`
+- [x] Open the `playbackUrl` of one of them on port 5173: the playlist is downloaded
 
 **Done when:**
-- [ ] Every row of the state tables of `docs/frontend-spec.md` §2 has a video
-- [ ] `git status` does not show the sample video, and `npm run build` does not include it
+- [x] Every row of the state tables of `docs/frontend-spec.md` §2 has a video, except "Subida recibida", which exists only in the tab that sent the file (T6.8)
+- [x] `git status` does not show the sample video, and `npm run build` does not include it
 
 ### ⬜ T6.4 Home
 

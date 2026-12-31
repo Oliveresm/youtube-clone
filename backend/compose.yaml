@@ -27,5 +27,18 @@ services:
     volumes:
       - ./elasticmq.conf:/opt/elasticmq.conf:ro
 
+  # Never starts by itself. Usage: docker compose run --rm test-data (docs/setup.md section 3)
+  test-data:
+    profiles: [test-data]
+    image: postgres:17
+    environment:
+      PGPASSWORD: local
+    command: ["psql", "-h", "postgres", "-U", "youtube_clone", "-d", "youtube_clone", "-f", "/dev-data/test-data.sql"]
+    volumes:
+      - ./dev:/dev-data:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   postgres-data:
