@@ -478,7 +478,7 @@ If you created `infra/main` before they existed, empty the `jobs` queue (step 14
 **Test it.** You need the images of steps 8 and 13, and the API switched on (step 9). A 30 s video costs less than $0.01:
 
 1. Upload a short MP4 with the page of section 5, "Upload check".
-2. Follow it in the logs. The dispatcher shows `queued` and `Worker started`; the worker ends with `job_finished` and `TRANSCODE_COMPLETE`. It takes two to four minutes:
+2. Follow it in the logs. The dispatcher shows `queued` and `Worker started`; the worker ends with `job_finished` and `TRANSCODE_COMPLETE`. A short video can take less than a minute, or a few minutes if the worker is slow to start:
    ```bash
    aws logs tail /aws/lambda/youtube-clone-dispatcher --region us-east-1 --since 15m
    aws logs tail /ecs/youtube-clone-worker --region us-east-1 --since 15m
@@ -511,7 +511,7 @@ aws lambda put-function-concurrency --region us-east-1 --function-name youtube-c
 aws ecs update-service --region us-east-1 --cluster youtube-clone --service youtube-clone-api --desired-count 0
 ```
 
-If AWS rejects the second one, continue: the permissions that were already signed can still start conversions, but for 15 minutes at most.
+The second one also works in accounts with the minimum Lambda quota of 10. If it fails for another reason, continue: the permissions that were already signed can still start conversions, but for 15 minutes at most.
 
 Then stop the workers. In Bash:
 

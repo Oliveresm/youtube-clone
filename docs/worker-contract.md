@@ -86,7 +86,7 @@ For each job:
 Rules:
 * **Heartbeat.** The queue's visibility timeout is 5 min. The worker renews it every minute while it works. After 4 min without a successful renewal it kills FFmpeg and exits, before SQS gives the job to another worker.
 * **Spot interruption.** On `SIGTERM`, kill FFmpeg at once (`SIGKILL`), make the message visible immediately and exit. FFmpeg gets no time to close, because its output is discarded; in spike 6 it had not closed 10 s after a `SIGTERM`. `stopTimeout` is 120 s. The next attempt starts from zero. Each interruption uses one of the 3 attempts.
-* **Conversion timeout.** Twice the job's `maxDurationSeconds`, thumbnail included: 30 min, or 2 h for the admin. In spike 6 the slowest conversion of a 15 min video took 5.2 min. A 60 min admin video is projected at about 21 min.
+* **Conversion timeout.** Twice the job's `maxDurationSeconds`, thumbnail included: 30 min, or 2 h for the admin. In spike 6 the slowest conversion of a 15 min video took 5.2 min, in a task of 6.2 min. A 60 min admin video is projected at about 21 min. Fargate speed varies: in the retry test of Phase 5 (section 8) the whole second attempt with a video of that length took about 8 min, so the projections of spike 6 can be low. The limit leaves enough margin and stays the same.
 * **Lifetime.** After 2 h the worker takes no new jobs, and after 5 h the process exits no matter what, so a stuck worker cannot run up costs indefinitely.
 * **Clean up** local files after every job.
 
@@ -216,4 +216,17 @@ The worker opens files uploaded by strangers. It has no database access, no secr
 5. Stopping the task in the middle of a conversion leads to a second attempt that ends `READY`.
 6. A message that fails 3 times lands in the DLQ and the alert email arrives.
 
-**Spike 6** measured conversion time, memory, cost and output size with a 15 min video, and projected the admin maximum. Results and limitations: `spikes/transcode/README.md`. It tested only part of test 5: a stopped conversion leaves no output, and a second run started by hand finishes. The retry through SQS is still to be verified, at the end of Phase 5.
+**Spike 6** measured conversion time, memory, cost and output size with a 15 min video, and projected the admin maximum. Results and limitations: `spikes/transcode/README.md`. It tested only part of test 5: a stopped conversion leaves no output, and a second run started by hand finishes.
+
+**Results on AWS: the six tests passed** (December 2026, admin account):
+
+| Test | Result |
+|---|---|
+| 1 | A 30 s clip was `READY` about 30 s after its upload. CloudFront answered 200 for the five files checked. It played in the viewer of spike 6 in 360p and 720p, with sound |
+| 2 | The vertical and the silent video ended `READY`, both converted by one worker. The corrupt file ended with `INVALID_VIDEO` and the long one with `TOO_LONG`, without retries or messages in the DLQ |
+| 3 | The second upload with the same permission was ignored |
+| 4 | The late object was ignored: no claim and no worker. The S3 event was simulated by invoking the dispatcher |
+| 5 | The stopped worker gave the message back and exited with 143. About 5 min later the schedule started another one, which finished on attempt 2 with a duration of 891 s |
+| 6 | Verified in T5.3, with a test message received 3 times: it reached the DLQ and the email arrived |
+
+Also verified: with the API switched off, the results of a conversion waited in `status`, and the API applied them when it came back.

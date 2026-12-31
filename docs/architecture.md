@@ -96,7 +96,7 @@ Two Standard queues, each with its own DLQ and DLQ alarm (5.2 step 4):
 2. **Dispatcher Lambda** (Python, zip package):
    * Behavior: `docs/worker-contract.md` §2.
    * IAM: exactly the dispatcher permissions of `docs/worker-contract.md` §7, nothing else.
-   * **No reserved concurrency:** AWS does not allow it in accounts with the minimum quota of 10. Two runs at the same time can start more than one worker, which is safe (`docs/worker-contract.md` §2).
+   * **No reserved concurrency:** AWS does not allow reserving capacity in accounts with the minimum quota of 10. Reserving 0, which blocks the function, does work there: it is the emergency stop of `docs/setup.md` §4. Two runs at the same time can start more than one worker, which is safe (`docs/worker-contract.md` §2).
    * No VPC: it does not use the database, and in a VPC it would need a NAT Gateway.
    * Failure handling: the asynchronous invocation's **OnFailure destination is the `alerts` SNS topic** (section 5.3). When an invocation fails after its 2 retries, Lambda publishes the event to the topic with the dispatcher's role, and the admin receives it by email. It covers configuration, S3, SQS and code errors, and has no CloudWatch alarm. If the cause persists, every scheduled run sends its own email.
    * A worker that cannot be started is **not** an invocation failure. The alarm on the age of the `jobs` queue covers it (step 4).

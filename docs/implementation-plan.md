@@ -10,12 +10,12 @@ This file only orders the work. Rules are in `AGENTS.md`, design in `docs/archit
 | 2. Backend, data and frontend specs | ✅ Done | 7 of 7 |
 | 3. Backend | ✅ Done | 8 of 8 |
 | 4. Infrastructure | ✅ Done | 8 of 8 |
-| 5. Transcoding pipeline | 🔄 In progress | 3 of 4 (spike 6 done) |
+| 5. Transcoding pipeline | ✅ Done | 4 of 4 (spike 6 done) |
 | 6. Frontend | ⬜ To do | 0 of 4 |
 | 7. CI/CD and hardening | ⬜ To do | 0 of 4 |
 | 8. Social features | ⬜ To do | Not split into tasks yet |
 
-**Next task:** T5.4 Dispatcher triggers.
+**Next task:** T6.1 Skeleton (Phase 6, frontend).
 
 **Marks:** ✅ done, 🔄 in progress, ⬜ to do. A box is checked only when it is finished and verified.
 
@@ -29,7 +29,7 @@ This file only orders the work. Rules are in `AGENTS.md`, design in `docs/archit
 - [x] Repository, `.gitignore`, `AGENTS.md`, `CLAUDE.md` and the design documents committed
 - [x] Spikes 1 to 5 run and destroyed; findings merged into the architecture, code kept in `spikes/` as reference
 
-Note: the spikes did not verify the CloudWatch alarm → SNS email path. T4.7 verified it; the full acceptance check 7, with a real message in a DLQ, belongs to Phase 5.
+Note: the spikes did not verify the CloudWatch alarm → SNS email path. T4.7 verified it, and T5.3 verified the full acceptance check 7, with a real message in a DLQ.
 
 ---
 
@@ -374,7 +374,7 @@ Ref: arch §5.3 and §3 (RDS CPU alarm), `docs/setup.md` §4 step 11. The DLQ al
 
 ---
 
-## 🔄 Phase 5: Transcoding pipeline
+## ✅ Phase 5: Transcoding pipeline
 
 ### ✅ Spike 6: FFmpeg on Fargate Spot (DONE)
 
@@ -439,23 +439,23 @@ T4.5 already created `status` and its DLQ. Ref: arch §5.1, §5.2 step 4 and §5
   - [x] A message in the DLQ of `status` sends an email
   - [x] A message that waits more than 2 h in `jobs` sends an email
 
-### 🔄 T5.4 Dispatcher triggers
+### ✅ T5.4 Dispatcher triggers
 
 Both target the dispatcher Lambda. Ref: arch §5.2 step 1, `docs/setup.md` §4 step 15.
 
-- [ ] **First step:** check that the alarm on the age of `jobs` (T5.3) exists. Do not create the triggers without it
-- [ ] S3 event notification on `raw/`
-- [ ] EventBridge rule `rate(5 minutes)`
-- [ ] **Done when:**
-  - [ ] The plan shows 5 to add, 0 to change and 0 to destroy
-  - [ ] The rule runs the dispatcher every 5 minutes, and with the queue empty no worker starts
-  - [ ] With the rule paused, `tofu plan` shows no changes
-  - [ ] An upload starts its conversion by itself
+- [x] **First step:** check that the alarm on the age of `jobs` (T5.3) exists. Do not create the triggers without it
+- [x] S3 event notification on `raw/`
+- [x] EventBridge rule `rate(5 minutes)`
+- [x] **Done when:**
+  - [x] The plan shows 5 to add, 0 to change and 0 to destroy
+  - [x] The rule runs the dispatcher every 5 minutes, and with the queue empty no worker starts
+  - [x] With the rule paused, `tofu plan` shows no changes
+  - [x] An upload starts its conversion by itself
 
 ### Phase 5 done when
 
-- [ ] The acceptance tests of `docs/worker-contract.md` §8 pass on AWS
-- [ ] Test 5 includes the retry through SQS, which spike 6 did not test
+- [x] The acceptance tests of `docs/worker-contract.md` §8 pass on AWS
+- [x] Test 5 includes the retry through SQS, which spike 6 did not test
 
 ---
 
