@@ -705,9 +705,9 @@ These values do not exist in the code today. The task that creates each one move
 
 | Value | What it is for | Task |
 |---|---|---|
-| `VITE_*` (to be decided) | Firebase web configuration, public by design | T6.1, T6.2 |
-| `DEV_SITE_ORIGIN` | Only for frontend development: address of your deployed site (output `site_url`, step 10) | T6.1 |
-| GitHub secrets or variables for deployments (to be decided) | CI/CD | T7.1, T7.2 |
+| `VITE_*` (to be decided) | Firebase web configuration, public by design | T6.2 |
+| `DEV_SITE_ORIGIN` | Only for frontend development: address of your deployed site (output `site_url`, step 10). Empty: everything is local | T6.1 |
+| GitHub secrets or variables for deployments (to be decided) | CI/CD | T7.1, T7.1b, T7.2 |
 
 ## 7. Common problems
 

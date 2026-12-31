@@ -18,16 +18,50 @@ Each fact lives in exactly one file. Read the relevant one **before** writing co
 
 Every new document goes in `docs/`. The repository root holds only `AGENTS.md`, `CLAUDE.md` and `README.md`.
 
-If something is undefined, ambiguous, or two documents conflict: **ask the user. Do not invent.**
+If something is undefined, ambiguous, or two documents conflict: **ask the user, with a recommendation. Do not invent.**
 If a design decision changes, update the one file that owns it in the same change.
 
+## Working with the user
+These rules apply to every plan and every task, so the user does not need to repeat them. "Haz el plan de T6.1" is a complete request.
+
+**Order of work**
+1. Read this file, the task in `docs/implementation-plan.md`, the documents it links and the code it touches.
+2. Check that what the task depends on is really done.
+3. Present the plan and stop. Write files only after the user approves it.
+4. Do only what was approved. If something important changes, stop and ask.
+5. Run the tests and report what was checked, what was not, and why.
+
+**Every task plan includes**
+* Goal, and what is left out
+* Files to create or change
+* Steps in order
+* Errors and limits, with the document that defines each one
+* Automatic tests, and the tests the user does, with the expected result
+* What must be switched on (AWS, API, database), the estimated cost and how to switch it off
+* New or changed variables ("Configuration values")
+* Open decisions, each with a recommendation
+* If the task is too large to review at once, how to split it
+
+**Only the user does this**
+* Every `tofu` command that reads or changes AWS or a state, and every `aws` command ("Hard rules").
+* Uploading images or files to AWS.
+* Creating branches, `git commit`, `git push`, merges and pull requests. The agent suggests the message and lists the files.
+
+Give these commands for **PowerShell**, in order, each with its expected result. Say which ones cost money or delete data.
+
+**Cost:** spend as little as possible. Prefer what can be built and tested on the user's computer. Group the tests that need AWS in one session, and end it with the commands that switch everything off.
+
+**Language:** speak to the user in simple **Spanish** and explain technical terms. Code, comments, commit messages and documentation in **English**.
+
 ## Not yet defined (ask before assuming)
-A few decisions are deliberately left for later. Each one is listed, with the task that settles it, in `docs/implementation-plan.md`: the "Later" section, T7.1 (the `app-deploy` permissions for the worker image and the dispatcher code) and T7.2 (how the infra plan runs on a pull request). Do not decide them earlier, and do not decide them without the user.
+A few decisions are deliberately left for later. Each one is the "First step" of its task in `docs/implementation-plan.md`: T7.1 (who chooses the version that runs, and the `app-deploy` permissions for the worker image and the dispatcher code), T7.2 (how the infra plan runs on a pull request), T7.5 (what happens when the AWS free plan ends), T8.1 (limit of reactions) and L.1 (export for the recommender). Do not decide them earlier, and do not decide them without the user.
 Anything not covered by `docs/` or this file is undefined: ask the user before deciding it.
 
 ## Hard rules
-* **Never run commands that create, change or delete AWS resources** (`tofu apply`, `tofu destroy`, `aws ... create/delete/put/update`, etc.). Allowed: `tofu init`, `tofu fmt`, `tofu validate`, `tofu plan`, and read-only AWS CLI commands (`describe`/`list`/`get`, `sts get-caller-identity`). Show the plan summary and let the user apply. **No exceptions**: not even if the user asks in chat or it seems necessary to finish the task. If an apply, import or destroy is needed, stop and give the user the exact command to run themselves.
+* **Never run `tofu init`, `plan`, `apply`, `import`, `state` or `destroy`, or any `aws` command, read-only ones included.** The user runs them and shares the result. **No exceptions**: not even if the user asks in chat or it seems necessary to finish the task. Stop and give the user the exact commands.
+  * Allowed: `tofu fmt`, `tofu validate`, and `tofu init -backend=false` **only in a temporary copy outside the repository**, because `validate` needs it. None of them reaches AWS or a state. The copy never includes `terraform.tfvars` or state files.
 * **Never commit secrets**: no AWS keys, `.tfvars` with real values, `.env`, Firebase service accounts, state files. No static IAM keys anywhere. Provide `*.tfvars.example` files without real values.
+* **The repository is public.** No account IDs, ARNs, Firebase UIDs, emails or videos, and no output of a command that contains them. Write placeholders such as `<account-id>`.
 * Do not touch the state bucket or any state file except through the planned bootstrap tasks.
 * Do not add services, features or dependencies that are not described in the documents.
 * Only claim that tests or commands passed if you ran them and saw the output. Report failures honestly.
@@ -51,10 +85,10 @@ Where each kind of value goes:
 * Never write a value of a specific person or account (account ID, email, GitHub owner or IDs, ARN) in code or documents. A variable for one has no default.
 
 ## Working with several agents
-* One task per agent. Work on a branch named `<agent>/<task-id>` (e.g. `claude/T1.1`, `gemini/T3.2`). Never commit directly to `main`.
+* One task per agent, on a branch named `<agent>/<task-id>` (e.g. `claude/T1.1`, `gemini/T3.2`). Never on `main`. Check the current branch before writing; if it is not the right one, give the user the command to create or change it.
 * Do not edit files outside the scope of your task. If you need a change elsewhere, tell the user.
-* Every new or updated task in `docs/implementation-plan.md` follows the format of that file: its own heading with a mark (✅ done, 🔄 in progress, ⬜ to do), at most one sentence of context, and one idea per checkbox, "Done when" included. When you finish a task, check its boxes (only what is verified), change its mark, and update the progress table and the "Next task" line.
-* Commit often with clear messages (English, imperative mood). Pull and rebase before starting a new task.
+* Every new or updated task in `docs/implementation-plan.md` follows the format and size of that file ("Rules for every task"): its own heading with a mark (✅ done, 🔄 in progress, ⬜ to do), the same sections in the same order, and one idea per checkbox. When you finish a task, check its boxes (only what is verified), change its mark, and update the progress table and the "Next task" line.
+* Suggest small commits with clear messages (English, imperative mood). Before a new task, remind the user to update the branch from `main`.
 
 ## Repository layout
 ```
@@ -77,11 +111,10 @@ The architecture document has the full list and rationale. The ones that most of
 * SSM Parameter Store, **not** Secrets Manager.
 * **No global CloudFront custom error responses.**
 
-## Stack, commands and language
+## Stack and commands
 * Stack: see `docs/requirements.md` section 2. AWS provider `~> 5.0`, region `us-east-1`. Repository and CI identity: architecture section 7.
-* Infra commands (inside `infra/<stack>`): `tofu init`, `tofu fmt -check`, `tofu validate`, `tofu plan`.
+* Infra commands: the agent runs `tofu fmt -check` and `tofu validate`; the user runs the rest ("Hard rules"), inside `infra/<stack>`.
 * Backend config: `infra/bootstrap` uses a partial S3 backend, so its init needs the bucket: `tofu init -backend-config="bucket=youtube-clone-<account-id>"` (`docs/setup.md` §4). `infra/main` uses the same option and its own key, `main/terraform.tfstate`, in the same bucket.
-* Reply to the user in **Spanish**. Code, comments, commit messages and documentation in **English**.
 
 ## Build and test (D4)
 These commands work once each folder exists. Run them from inside the folder.

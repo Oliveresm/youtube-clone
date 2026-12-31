@@ -160,7 +160,7 @@ Every `/admin/*` endpoint returns 401 `UNAUTHENTICATED` without a valid token, a
 
 ## 7. Phase 8: reactions and comments
 
-Designed now, built in Phase 8. All of them apply only to public videos.
+Designed now, built in Phase 8. All of them apply only to public videos: for any other video they return 404 `NOT_FOUND` to everyone, its owner and the admin included.
 
 | Method and path | Access | Purpose |
 |---|---|---|

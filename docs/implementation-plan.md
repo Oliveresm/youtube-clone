@@ -11,11 +11,13 @@ This file only orders the work. Rules are in `AGENTS.md`, design in `docs/archit
 | 3. Backend | ✅ Done | 8 of 8 |
 | 4. Infrastructure | ✅ Done | 8 of 8 |
 | 5. Transcoding pipeline | ✅ Done | 4 of 4 (spike 6 done) |
-| 6. Frontend | ⬜ To do | 0 of 4 |
-| 7. CI/CD and hardening | ⬜ To do | 0 of 4 |
-| 8. Social features | ⬜ To do | Not split into tasks yet |
+| 6. Frontend | ⬜ To do | 0 of 11 |
+| 7. CI/CD and hardening | ⬜ To do | 0 of 8 |
+| 8. Social features | ⬜ To do | 0 of 5 |
 
 **Next task:** T6.1 Skeleton (Phase 6, frontend).
+
+**Deadline:** the AWS free plan ends on **March 29, 2027**. Decide what to do before March 1 (T7.5), and finish before the end what needs AWS: T6.8, T6.10, T6.11 and Phase 7.
 
 **Marks:** ✅ done, 🔄 in progress, ⬜ to do. A box is checked only when it is finished and verified.
 
@@ -23,6 +25,12 @@ This file only orders the work. Rules are in `AGENTS.md`, design in `docs/archit
 
 * A task is done only when its **Done when** criteria are verified with real command output.
 * **Variables:** a task that adds, changes or removes a variable is not done until `docs/setup.md` and the matching example file are updated in that same task (`AGENTS.md`, "Configuration values"). The pending tasks that are expected to create variables repeat it.
+* **How to plan and work on a task:** `AGENTS.md`, "Working with the user".
+* **Format of a pending task,** always in this order: Goal, Depends on and Enables, Includes, Not included, Needs (AWS, API, database and cost), Rules to respect, Steps, Automatic tests, Manual tests, Done when. Phases 1 to 5 keep their shorter format.
+* **Size:** a task fits on one screen or a little more. If it grows, link the document that defines the detail instead of copying it. If it is still too large, split it.
+* **Costs** are estimates from arch §9: the API and the database cost about $0.03 per hour switched on, and about $3 a month switched off, almost all of it the disk of the database.
+* **A session with AWS** groups its tests: the database takes several minutes to start, and the API one or two more. How to switch both on and off: `docs/setup.md` §4 step 9.
+* **Before every apply,** check that the plan does not destroy or replace the database or a bucket.
 
 ## Work before Phase 1
 
@@ -461,36 +469,437 @@ Both target the dispatcher Lambda. Ref: arch §5.2 step 1, `docs/setup.md` §4 s
 
 ## ⬜ Phase 6: Frontend
 
-Depends on `docs/frontend-spec.md` (D3).
+Depends on `docs/frontend-spec.md` (D3). T6.1 to T6.9 are built on the user's computer; T6.8 adds one real upload.
 
 ### ⬜ T6.1 Skeleton
 
-`.gitignore` already covers Vite (`dist/`, `*.local`, `coverage/`). Ref: `docs/frontend-spec.md` §1.
+**Goal:** an empty site that runs locally, with its header, routes, theme and tests. Every later page is built on it.
 
-- [ ] React, TypeScript and Vite single-page app
-- [ ] Plain CSS with CSS Modules
-- [ ] Create `frontend/.env.example`
-- [ ] Register `DEV_SITE_ORIGIN` and every `VITE_*` variable in it and in `docs/setup.md`
+**Depends on:** nothing pending. **Enables:** T6.2 and the rest of Phase 6.
 
-### ⬜ T6.2 Auth
+**Includes:** the `frontend/` project, header and footer, routes, "Página no encontrada", light and dark theme, the text file, the development proxy and the test tools.
 
-- [ ] Firebase login
-- [ ] Token attached to API calls
+**Not included:** sign-in and the avatar menu (T6.2), the sample video (T6.3), real page content (T6.4 to T6.9), deployment and CSP (T6.10).
+
+**Needs:** no AWS. The local API only for manual test 3. Cost: $0.
+
+**Rules to respect:**
+* Stack, routes, header, theme and accessibility: `docs/frontend-spec.md` §1, §2 and §5
+* Development proxy and its two modes: `docs/frontend-spec.md` §6
+* Commands: `AGENTS.md`, "Build and test"
+* Unknown route: shows "Página no encontrada"
+* `DEV_SITE_ORIGIN` empty: local mode. Not a valid CloudFront address: Vite stops with a clear message, because the sign-in token will travel to it
+* Port 5173 in use: Vite stops instead of choosing another one, which the raw bucket would reject
+
+**Steps:**
+- [ ] Check the current stable versions and the Node.js version they need
+- [ ] Create `frontend/` with React, TypeScript, Vite and exact versions in the lockfile
+- [ ] Set up Vitest and Testing Library
+- [ ] Put the interface text in one file
+- [ ] Add the theme variables, the button and the saved choice. The script that avoids the flash is a separate file, so the CSP needs no exception for inline scripts
+- [ ] Add the header, the footer and the routes, with a placeholder in each page
+- [ ] Set up the proxy and the fixed port 5173
+- [ ] Create `frontend/.env.example` with `DEV_SITE_ORIGIN`
+- [ ] Update `docs/setup.md`: `DEV_SITE_ORIGIN` moves from §6 to §5, Node.js in §2, how to start the site in §3
+
+**Automatic tests:**
+- [ ] Each route shows its page, and an unknown one shows "Página no encontrada"
+- [ ] The theme starts light, changes with the button and is remembered
+- [ ] `DEV_SITE_ORIGIN` accepts an empty value and a CloudFront address, and rejects the placeholder and any other address
+
+**Manual tests (user):**
+- [ ] `npm run dev` and open `http://localhost:5173`: the header, the footer and the home page appear
+- [ ] Choose dark and reload: it stays dark, without a white flash
+- [ ] With the local API on, `http://localhost:5173/api/actuator/health` shows `UP`
+- [ ] Use only the keyboard: every link and button can be reached and shows its focus
+
+**Done when:**
+- [ ] `npm ci`, `npm test` and `npm run build` finish without errors
+- [ ] The four manual tests give the expected result
+- [ ] `docs/setup.md` and `frontend/.env.example` have the new variable
+
+### ⬜ T6.2 Session and API client
+
+**Goal:** sign in with Google, and one shared way to call the API with the token and show its errors.
+
+**Depends on:** T6.1. **Enables:** every page that calls the API.
+
+**Includes:** sign-in and sign-out, the avatar menu, the sign-in prompt of private pages, the API client and the error texts.
+
+**Not included:** the content of the pages, and the CSP (T6.10).
+
+**Needs:** the local API and database, and the Firebase project. No AWS. Cost: $0.
+
+**Rules to respect:**
+* Session, one retry after a 401, and where the token may go: `docs/frontend-spec.md` §3
+* Error texts, and answers without a `code`: `docs/frontend-spec.md` §4, `docs/api-contract.md` §1
+* Who sees "Administración": `isAdmin` of `GET /me` (`docs/api-contract.md` §5)
+* The user closes the sign-in window: nothing changes and no error is shown
+
+**Steps:**
 - [x] **User:** add the CloudFront domain to the Firebase authorized domains (`docs/setup.md` §4 step 10)
-- [ ] Complete the CSP of the site (arch §4) and check that the Google sign-in still works
-- [ ] Register the Firebase web configuration in `docs/setup.md` and `frontend/.env.example`
+- [ ] **User:** check that `localhost` is there too, and copy the web configuration of the Firebase project
+- [ ] Add the Firebase SDK and its `VITE_*` variables, with a clear message if one is missing
+- [ ] Add the API client with the token, the retry and the errors by `code`
+- [ ] Add TanStack Query, the button, the avatar menu and the sign-in prompt
+- [ ] Register the variables in `frontend/.env.example`, and move them from §6 to §5 in `docs/setup.md`
 
-### ⬜ T6.3 Upload flow
+**Automatic tests** (with a fake Firebase and a fake API):
+- [ ] The token is sent to `/api`, and no request goes out with a stored copy of it
+- [ ] A 401 refreshes the token once; a second 401 signs out
+- [ ] Each `code` shows its text; an unknown one, or none, shows the general message with a retry button
+- [ ] A private page asks for the sign-in and then continues
 
-- [ ] Request the upload
-- [ ] POST the file to S3
-- [ ] Show status updates
+**Manual tests (user),** with `FIREBASE_PROJECT_ID` and your UID in `ADMIN_FIREBASE_UIDS` for the local API (`docs/setup.md` §3 and §5):
+- [ ] Sign in: your avatar and "Administración" appear, and stay after a reload
+- [ ] Sign out and open `/my-videos`: it asks you to sign in and then shows the page
+- [ ] Stop the API and reload: the general error appears, not a blank page
 
-### ⬜ T6.4 Library and player
+**Done when:**
+- [ ] `npm test` and `npm run build` pass, and the manual tests give the expected result
+- [ ] The variables are in `docs/setup.md` and `frontend/.env.example`
 
-- [ ] Video list
-- [ ] Metadata editing
-- [ ] `/watch?v=<id>` with hls.js
+### ⬜ T6.3 Local test data
+
+**Goal:** videos in every state in the local database, and a sample video, so that the pages can be tested without AWS.
+
+**Depends on:** T6.2, because the videos belong to a user that has signed in. **Enables:** T6.4 to T6.6 and T6.9.
+
+**Includes:** a SQL script in `backend/dev/`, a command that creates the sample video, and its use in local mode.
+
+**Not included:** changes to the API or to its migrations, and any data for AWS.
+
+**Needs:** the local API and database. No AWS. Cost: $0.
+
+**Rules to respect:**
+* Columns, checks and states: `docs/data-model.md` §3 and §4
+* Names of the converted files: `docs/worker-contract.md` §5
+* Local mode: `docs/frontend-spec.md` §6
+* The sample video is never committed, and never goes in `public/`, which is published with the site
+* The script is only for the database of `backend/compose.yaml`, and never runs by itself
+* The cleanup job changes old unfinished videos (`docs/limits-and-abuse.md` §4), so their dates must be recent
+
+**Steps:**
+- [ ] Write the script: every state, failure reason and moderation status; more than 20 public videos; a long title and a description with line breaks and HTML tags
+- [ ] Give part of the videos to the last user that signed in and the rest to an invented one. Running it again replaces its own videos
+- [ ] Create the sample with the FFmpeg of the worker image, in a folder that Git ignores
+- [ ] In local mode, serve that sample for every video id, and 404 for a missing file
+- [ ] Explain both commands in `docs/setup.md` §3, in Bash and PowerShell
+
+**Automatic tests:**
+- [ ] The script runs twice on a database with every migration, and leaves the same videos
+
+**Manual tests (user):**
+- [ ] Sign in, load the data and open `http://localhost:5173/api/videos`: it shows 20 videos and a `nextCursor`
+- [ ] Open the `playbackUrl` of one of them on port 5173: the playlist is downloaded
+
+**Done when:**
+- [ ] Every row of the state tables of `docs/frontend-spec.md` §2 has a video
+- [ ] `git status` does not show the sample video, and `npm run build` does not include it
+
+### ⬜ T6.4 Home
+
+**Goal:** the public list of videos, which anyone can see without signing in.
+
+**Depends on:** T6.2 and T6.3. **Enables:** T6.5; T6.6 and T6.9 reuse its card and its list.
+
+**Includes:** the video card, the grid, "Cargar más", and the loading, empty and error states.
+
+**Not included:** the player (T6.5), and search or categories, which no document describes.
+
+**Needs:** the local API and database, with the data of T6.3. No AWS. Cost: $0.
+
+**Rules to respect:**
+* Grid and card: `docs/frontend-spec.md` §2, "Home"
+* Pagination: `docs/api-contract.md` §1. The cursor is never read or built by the page
+* An owner without an avatar, or a thumbnail that fails: a neutral image, without moving the page
+
+**Steps:**
+- [ ] Add the formats of duration, views and relative date, in Spanish
+- [ ] Add the card and the responsive grid
+- [ ] Add the list with "Cargar más" and its states
+
+**Automatic tests:**
+- [ ] The formats, with 0, 1 and many views, and videos of more than one hour
+- [ ] "Cargar más" adds the next page without repeating videos, and disappears on the last one
+- [ ] Loading, empty and error states
+
+**Manual tests (user):**
+- [ ] Without signing in, the home page shows the videos, and "Cargar más" brings the rest
+- [ ] Change the width of the window: from 1 column to 4
+- [ ] Only approved videos appear
+
+**Done when:**
+- [ ] `npm test` and `npm run build` pass, and the manual tests give the expected result
+
+### ⬜ T6.5 Watch page and player
+
+**Goal:** play a video at `/watch?v=<id>`, with its information.
+
+**Depends on:** T6.4. **Enables:** T6.9 (play on the spot), T8.3 and T8.4.
+
+**Includes:** the player, the video information, the view count and the notice of a video that is not public.
+
+**Not included:** likes and comments (Phase 8), and a quality selector: the quality is automatic.
+
+**Needs:** the local API and database, with the data of T6.3. No AWS. Cost: $0.
+
+**Rules to respect:**
+* Player and page: `docs/frontend-spec.md` §2, "Watch"
+* Who can see a video, and when there is a `playbackUrl`: `docs/api-contract.md` §3
+* When a view counts: `docs/api-contract.md` §5. An error of this call never interrupts the video
+* Missing `v`, or a 404: "Página no encontrada". Missing or damaged video files: an error in the player
+
+**Steps:**
+- [ ] Add the player with hls.js, and the native one where hls.js does not work
+- [ ] Release the player when leaving the page or changing the video
+- [ ] Add the information and the notice with the state
+- [ ] Register the view when playback starts
+
+**Automatic tests:**
+- [ ] The view is sent once, also after a pause
+- [ ] A description with HTML tags is shown as text, with its line breaks
+- [ ] A video without `playbackUrl` shows its state instead of the player
+- [ ] A missing video and a player error show their messages
+
+**Manual tests (user):**
+- [ ] Play the sample with sound, pause it and move to another point
+- [ ] Reload after watching a public video: its views went up by 1
+- [ ] Open one of your pending videos: you see the notice. In a private window: "Página no encontrada"
+
+**Done when:**
+- [ ] `npm test` and `npm run build` pass, and the manual tests give the expected result
+- [ ] Safari is tested, or the task says that it was not
+
+### ⬜ T6.6 My videos
+
+**Goal:** owners see the state of their videos, edit them and delete them.
+
+**Depends on:** T6.4 and T6.5. **Enables:** T6.7 and T6.8, which send the user here.
+
+**Includes:** the list with its states, "Cargar más", editing, deleting and the automatic refresh.
+
+**Not included:** "Reintentar subida" and the "Subida recibida" text (T6.8).
+
+**Needs:** the local API and database, with the data of T6.3. No AWS. Cost: $0.
+
+**Rules to respect:**
+* Texts, actions and refresh: `docs/frontend-spec.md` §2, "My videos"
+* Editing and deleting: `docs/api-contract.md` §5. Text limits: §4
+* `VIDEO_NOT_FINISHED`, `VALIDATION_FAILED` and a video deleted in another tab: `docs/frontend-spec.md` §4
+* The refresh keeps the pages already loaded, and does not erase what the user is typing
+
+**Steps:**
+- [ ] Add the list with the text and the actions of each state
+- [ ] Add the edit form, with the errors next to each field
+- [ ] Add the confirmation before deleting
+- [ ] Add the refresh, and announce the changes of state
+
+**Automatic tests:**
+- [ ] Every row of both tables shows its text and only its actions
+- [ ] It refreshes only with an unfinished video and the tab visible
+- [ ] Editing, deleting and their errors
+
+**Manual tests (user):**
+- [ ] Compare the page with the tables: every state has the right text and buttons
+- [ ] Edit a title and reload: the new one stays
+- [ ] Delete a video: it asks first, warns about the slot and then removes it
+
+**Done when:**
+- [ ] `npm test` and `npm run build` pass, and the manual tests give the expected result
+
+### ⬜ T6.7 Upload: form and checks
+
+**Goal:** choose a video, check it in the browser and reserve the upload, without using a slot for a file that would be rejected.
+
+**Depends on:** T6.2 and T6.6. **Enables:** T6.8.
+
+**Includes:** remaining uploads and limits, file choice, reading its duration and size, the text fields and the request to `POST /videos`.
+
+**Not included:** sending the file (T6.8).
+
+**Needs:** the local API and database. No AWS. Cost: $0.
+
+**Rules to respect:**
+* Page: `docs/frontend-spec.md` §2, "Upload", steps 1 to 3
+* Order of the checks and their errors: `docs/limits-and-abuse.md` §2
+* Limits come from `GET /me`, never from the code of the page. The admin has others and no slots
+* A double click sends one request
+
+**Steps:**
+- [ ] Show the remaining uploads, or why the user cannot upload
+- [ ] Read and check the file before calling the API
+- [ ] Add the form, and the request with its errors
+- [ ] Keep the answer in memory for T6.8. The upload permission is never stored or logged
+
+**Automatic tests:**
+- [ ] Not an MP4, unreadable, too long, too large and exactly at the limit
+- [ ] Each upload error of `docs/frontend-spec.md` §4 shows its text
+- [ ] The form is hidden with no slots left or uploads not allowed, and the admin always sees it
+
+**Manual tests (user):**
+- [ ] Choose a text file renamed to `.mp4`: the page rejects it, and your uploads do not go down
+- [ ] Choose a valid clip and send it: `/my-videos` shows it as unfinished
+- [ ] Restart the API without admins and with `APP_UPLOADS_DAILYLIMIT=10m`, and use an account without unfinished uploads: "La demo llegó a su límite de videos" appears. Remove the variable afterwards
+
+**Done when:**
+- [ ] `npm test` and `npm run build` pass, and the manual tests give the expected result
+
+### ⬜ T6.8 Upload: send and retry
+
+**Goal:** send the file straight to S3 with a progress bar, and recover from an interrupted upload.
+
+**Depends on:** T6.7. **Enables:** T6.10.
+
+**Includes:** the upload, its progress, the warning when leaving, both retries (same page and `/my-videos`) and the "Subida recibida" text.
+
+**Not included:** cancelling an upload, which does not exist on purpose (`docs/limits-and-abuse.md` §3), and resuming one from the middle.
+
+**Needs:** the local API for almost everything. One session with AWS, the API and the database on, for the real upload: less than $0.05.
+
+**Rules to respect:**
+* Upload form, new permission and its errors: `docs/api-contract.md` §4. The file goes last and the fields do not change
+* Page and texts: `docs/frontend-spec.md` §2, "Upload" and "My videos"
+* Permission, retry window and deadline: `docs/limits-and-abuse.md` §3
+* The Firebase token is never sent to S3
+
+**Steps:**
+- [ ] Send the file, with progress and the warning when leaving
+- [ ] Add "Reintentar", with a new permission for the same video
+- [ ] Add the retry of `/my-videos`, which asks for the file and checks it again
+- [ ] Show "Subida recibida" until the state changes
+
+**Automatic tests** (with a fake S3):
+- [ ] Every field is sent unchanged, the file is last and there is no `Authorization`
+- [ ] Progress, network failure, rejection by S3 and success
+- [ ] A retry does not reserve again; a closed window shows its text
+
+**Manual tests (user):**
+- [ ] Local: send a small clip. S3 rejects it, because the local permission is fake: the error and "Reintentar" appear
+- [ ] AWS: switch the API on (`docs/setup.md` §4 step 9), set `DEV_SITE_ORIGIN` and upload a 30 s clip with the admin account. It goes from "Subida recibida" to "Procesando" and "Publicado", and it plays
+- [ ] AWS: go offline in the browser tools during an upload, come back and retry: it finishes
+- [ ] Switch the API and the database off (same step), and empty `DEV_SITE_ORIGIN`
+
+**Done when:**
+- [ ] `npm test` and `npm run build` pass, and the manual tests give the expected result
+- [ ] The API and the database are off
+
+### ⬜ T6.9 Admin page
+
+**Goal:** the admin reviews videos, blocks accounts and switches uploads off from the site.
+
+**Depends on:** T6.4 and T6.5. **Enables:** T6.11.
+
+**Includes:** the three tabs, "Cargar más", the decisions, the switch of each owner and the general one.
+
+**Not included:** managing admins, which is configuration (`docs/setup.md` §5), and showing the processed minutes, which no endpoint returns.
+
+**Needs:** the local API and database, with the data of T6.3 and your UID in `ADMIN_FIREBASE_UIDS`. No AWS. Cost: $0.
+
+**Rules to respect:**
+* Tabs, actions and confirmations: `docs/frontend-spec.md` §2, "Admin"
+* Endpoints and their errors: `docs/api-contract.md` §6. Rules: `docs/limits-and-abuse.md` §6
+* Everyone else sees "Página no encontrada". The real protection is the API, not the page
+* `MODERATION_FINAL` and `VIDEO_NOT_READY`: `docs/frontend-spec.md` §4
+* A switch shows the value saved by the API: if the request fails, it goes back
+
+**Steps:**
+- [ ] Add the page, its access and the tabs
+- [ ] Add play, approve, reject and delete
+- [ ] Add both switches. An owner with several videos changes in all of them
+
+**Automatic tests:**
+- [ ] A visitor and a normal user do not see the page, and it does not call `/admin`
+- [ ] Each tab shows only its actions; rejecting and deleting ask first
+- [ ] The errors above, and a switch whose request fails
+
+**Manual tests (user):**
+- [ ] Approve a pending video: it changes tab and appears on the home page
+- [ ] Reject another one: it asks first, and then only "Eliminar" is left
+- [ ] Switch uploads off and reload: the switch stays off. Switch them on again
+
+**Done when:**
+- [ ] `npm test` and `npm run build` pass, and the manual tests give the expected result
+
+### ⬜ T6.10 First deployment and CSP
+
+**Goal:** publish the site on CloudFront by hand, with a CSP that allows only what the site uses.
+
+**Depends on:** T6.8 and T6.9. **Enables:** T6.11 and T7.1b.
+
+**Includes:** the final CSP, the commands to publish the build, and the guide.
+
+**Not included:** automatic deployment (T7.1b) and a custom domain.
+
+**Needs:** AWS, with the API and the database on, and an apply of `infra/main`. About $0.10.
+
+**Rules to respect:**
+* Response headers: arch §4. Hosting and cache: `docs/frontend-spec.md` §6
+* CSP: no inline scripts and no general wildcards. It must allow the Google sign-in, the avatars, the raw bucket and the player
+* `index.html` is uploaded last, so it never names a file that does not exist yet
+* A wrong CSP can break the sign-in: the plan includes how to go back
+* The plan must not replace the database or a bucket
+
+**Steps:**
+- [ ] List the addresses that the site really uses, and write the CSP in `infra/main/cdn.tf`. Correct its comment, which still names T6.2
+- [ ] **User:** plan and apply. Expected: only the headers policy changes, 0 to destroy
+- [ ] **User:** build and upload the site
+- [ ] Update arch §4 with the final CSP
+- [ ] Update `docs/setup.md`: how to publish the site, the PowerShell version of §4 step 8, and the lines that say that there is no web page. Update `README.md`
+
+**Automatic tests:**
+- [ ] `tofu fmt -check` and `tofu validate` pass, and so do the frontend tests
+
+**Manual tests (user),** on the CloudFront address and with the console of the browser open:
+- [ ] Sign in: the avatar and "Administración" appear, which confirms that your UID is still configured as admin
+- [ ] Upload a 30 s clip and watch it: no CSP error in the console
+- [ ] Reload `/watch?v=<id>` and `/my-videos`: they work. A file that does not exist answers 404
+- [ ] `index.html` answers with `no-cache`, and a file of `assets/` with one year
+- [ ] Switch the API and the database off (`docs/setup.md` §4 step 9)
+
+**Done when:**
+- [ ] The manual tests give the expected result, and `tofu plan` shows no changes
+- [ ] `docs/setup.md` is enough to publish the site again
+- [ ] The API and the database are off
+
+### ⬜ T6.11 Full test with two accounts
+
+**Goal:** check on AWS, with a normal account, the slots and the moderation that until now only the admin account and the automatic tests have covered. The minutes are checked in local.
+
+**Depends on:** T6.10. **Enables:** T7.3 and T7.4.
+
+**Includes:** the full flow with both accounts, and the rejection of a file that is too large.
+
+**Not included:** new features. A problem found here becomes its own fix.
+
+**Needs:** AWS, with the API and the database on, and a second Google account. About $0.20.
+
+**Rules to respect:**
+* Limits, order of the checks and settlement: `docs/limits-and-abuse.md` §1 to §4. Moderation: §6
+* The 3 slots last for the life of the account and the site cannot return them, so keep the order below
+* The minutes cannot be seen on AWS: the database is private and no endpoint returns them
+
+**Steps:**
+- [ ] Write the exact commands and a table for the results
+- [ ] Record the results here, without emails, UIDs or account IDs
+
+**Automatic tests:**
+- [ ] `./mvnw verify` passes: it covers the minutes, the settlement and simultaneous requests
+
+**Manual tests (user),** with the normal account, unless it says admin:
+- [ ] Upload A: only you and the admin see it. The admin approves it: it appears on the home page
+- [ ] Upload B. The admin rejects it: it shows "Rechazado por el administrador" and stops playing (CloudFront can keep it for 1 h)
+- [ ] Start C and cut it off. A new upload shows "Ya tienes una subida sin terminar"
+- [ ] With the permission of C, send a file of more than 1 GB straight to S3: it answers `EntityTooLarge`
+- [ ] C expires 2 h 10 min after it was created, and the next cleanup returns its slot. You can switch everything off meanwhile: the first cleanup runs 10 min after the API starts
+- [ ] Upload D, then try another one: "Ya usaste todas tus subidas"
+- [ ] The admin blocks the account, and then switches uploads off: `/upload` hides the form both times. Undo both
+- [ ] Local, without admins and with `APP_UPLOADS_DAILYLIMIT=15m`: one upload uses it up, and another account sees "La demo llegó a su límite de videos"
+- [ ] Switch the API and the database off
+
+**Done when:**
+- [ ] Every result is recorded, and each failure is fixed or has its own task
+- [ ] The API and the database are off
 
 ### Phase 6 done when
 
@@ -500,51 +909,478 @@ Depends on `docs/frontend-spec.md` (D3).
 
 ## ⬜ Phase 7: CI/CD and hardening
 
-### ⬜ T7.1 App deploy workflow
+The repository is public, so **everything a workflow prints is public**: no account ID, ARN, UID or email in its logs, summaries or artifacts.
 
-Uses the `app-deploy` role (arch §7).
+### ⬜ T7.0 Checks on pull requests
 
-- [ ] Decide the permissions for the worker image and the dispatcher code
-- [ ] Build and push the API image, and update the ECS service
-- [ ] Sync the frontend and invalidate CloudFront
-- [ ] Build and push the worker image
-- [ ] Update the dispatcher Lambda code
-- [ ] Register every GitHub secret or variable it needs in `docs/setup.md`
+**Goal:** every pull request runs the tests of the project by itself, without access to AWS.
 
-### ⬜ T7.2 Infra workflow
+**Depends on:** T6.1. **Enables:** T7.1 and T7.2.
 
-Uses the `infra` role and environment (arch §7).
+**Includes:** the tests of `backend/`, `frontend/`, `lambda/` and `worker/`, and `tofu fmt -check` and `tofu validate` of both stacks.
 
-- [ ] **First step:** decide with the user how the plan runs on a pull request
-  * The `infra` role trusts only the `infra` environment, and that environment accepts only the `main` branch
-  * A job running for a pull request cannot enter it, so it cannot assume the role as configured
-- [ ] Plan on pull request
-- [ ] Apply after approval
-- [ ] Register every GitHub secret or variable it needs in `docs/setup.md`
-- [ ] Register there how the workflow receives the values of `terraform.tfvars`, which are not in git
-- [ ] **Done when:** `tofu apply` works from the CI `infra` role with approval
+**Not included:** AWS, deployments and `tofu plan` (T7.2).
+
+**Needs:** GitHub Actions, free in public repositories. No AWS. Cost: $0.
+
+**Rules to respect:**
+* Commands: `AGENTS.md`, "Build and test"
+* Read-only permissions and no secrets, so a pull request from a fork gets nothing. Never `pull_request_target`
+* `validate` uses `tofu init -backend=false`
+
+**Steps:**
+- [ ] Add the workflow, with one job per folder and exact versions of the actions
+- [ ] Run each job only when its folder changes, without leaving a required check waiting forever
+- [ ] **User:** make the checks required before a merge to `main`
+
+**Automatic tests:**
+- [ ] The same commands pass on the computer before the first push
+
+**Manual tests (user):**
+- [ ] Open a pull request: every check passes
+- [ ] Break a test on purpose: its check fails and GitHub blocks the merge. Undo it
+
+**Done when:**
+- [ ] Both manual tests give the expected result
+- [ ] The workflow has no secrets and no `id-token` permission
+
+### ⬜ T7.1 Deploy: images and dispatcher
+
+**Goal:** GitHub builds and pushes the images of the API and the worker, with the `app-deploy` role and no permanent keys.
+
+**Depends on:** T7.0. **Enables:** T7.1b and T8.5.
+
+**Includes:** the decision below, the permissions of the role and the workflow.
+
+**Not included:** the frontend (T7.1b), infrastructure changes (T7.2b) and switching the API on: the workflow never does it.
+
+**Needs:** AWS, with an apply of `infra/bootstrap` by the user. The API is on only for the last test. Less than $0.05.
+
+**Rules to respect:**
+* Role, trust and permissions: arch §7. A merge to `main` is what gives access to this role
+* Tags cannot be reused: arch §3 and §5.2
+* ECR keeps 5 images of the API and 3 of the worker. Pushing one on every merge could delete the one in use, so push only when its folder changes or by hand
+
+**Steps:**
+- [ ] **First step, with the user:** decide who chooses the version that runs, and the permissions for the worker image and the dispatcher code
+  * Problem: `api_image_tag`, `worker_image_tag` and the zip of the Lambda belong to OpenTofu. If the workflow changed them on AWS, the next `tofu apply` would undo it
+  * Recommendation: the workflow only pushes images. OpenTofu keeps choosing the version, and keeps updating the dispatcher
+- [ ] Update arch §7 with the decision
+- [ ] Add the minimum permissions in `infra/bootstrap/ci_roles.tf`
+- [ ] **User:** plan and apply `infra/bootstrap` by hand. Expected: only the role changes, 0 to destroy
+- [ ] Add the workflow, which runs the tests before pushing
+- [ ] Register every GitHub secret or variable in `docs/setup.md`, and how to deploy a new version
+
+**Automatic tests:**
+- [ ] `tofu fmt -check` and `tofu validate` pass
+- [ ] The workflow stops before pushing if a test fails
+
+**Manual tests (user):**
+- [ ] Run it from `main`: both images appear in ECR with the tag of the commit
+- [ ] Run it from another branch: AWS denies the role
+- [ ] Deploy the new API tag, switch the API on and check its health. Then switch it off
+- [ ] The public log shows no account ID, also in the address of ECR
+
+**Done when:**
+- [ ] The manual tests give the expected result, and `tofu plan` of both stacks shows no changes
+- [ ] The role has only the permissions of arch §7
+
+### ⬜ T7.1b Deploy: frontend
+
+**Goal:** publish the site from GitHub instead of by hand.
+
+**Depends on:** T6.10 and T7.1. **Enables:** T8.5.
+
+**Includes:** building, uploading and invalidating CloudFront.
+
+**Not included:** a copy of the site for each pull request.
+
+**Needs:** AWS. The API can be off. About $0.
+
+**Rules to respect:**
+* Cache and order of the files: `docs/frontend-spec.md` §6 and T6.10
+* Permissions limited to the frontend bucket and the distribution: arch §7
+* `VITE_*` values are public: GitHub variables, not secrets
+* Old files of `assets/` stay for whoever has the page open. Decide with the user when to delete them
+
+**Steps:**
+- [ ] Add the permissions in `infra/bootstrap/ci_roles.tf`. **User:** plan and apply
+- [ ] Add the job, after the tests and the build
+- [ ] Register the GitHub variables in `docs/setup.md`
+
+**Automatic tests:**
+- [ ] The job stops before uploading if a test, the build or a missing variable fails
+
+**Manual tests (user):**
+- [ ] Merge a visible change of text: it appears on the site a few minutes later
+- [ ] Sign in on the published site: the variables are right
+- [ ] Undo the change with another merge: the site goes back
+
+**Done when:**
+- [ ] The manual tests give the expected result, and the log shows no private value
+
+### ⬜ T7.2 Infra workflow: plan
+
+**Goal:** see from GitHub what an infrastructure change would do, without publishing private values.
+
+**Depends on:** T7.0. **Enables:** T7.2b.
+
+**Includes:** the decision below, the plan and its summary.
+
+**Not included:** applying (T7.2b), and `infra/bootstrap`, which is always applied by hand.
+
+**Needs:** AWS, only to read. The API and the database can be off. About $0.
+
+**Rules to respect:**
+* `infra` role, environment and approval: arch §7
+* A full plan contains the account ID and the email of the alerts. Show only the number of changes, and the name and action of each resource
+* A saved plan is as private as the state: never a public artifact
+
+**Steps:**
+- [ ] **First step, with the user:** decide how the plan runs on a pull request
+  * Problem: the `infra` role trusts only the `infra` environment, which accepts only the `main` branch. A job of a pull request cannot enter it
+  * Recommendation: a pull request runs only `fmt` and `validate` (T7.0). The plan runs from `main`, by hand and with approval, so nobody else's code reaches a role that is almost an administrator
+- [ ] Decide how the workflow receives the values of `terraform.tfvars`, which are not in git
+- [ ] Update arch §7 with both decisions
+- [ ] Add the workflow and its summary, which highlights any resource to destroy or replace
+- [ ] Register the GitHub secrets and variables in `docs/setup.md`
+
+**Automatic tests:**
+- [ ] The summary, with an example plan that contains invented private values: none of them appears
+
+**Manual tests (user):**
+- [ ] Run it without changes: after your approval it shows 0 to add, change and destroy
+- [ ] Search the public log for your account ID and your email: nothing appears
+
+**Done when:**
+- [ ] The manual tests give the expected result
+- [ ] The result is the same as `tofu plan` on the computer
+
+### ⬜ T7.2b Infra workflow: apply
+
+**Goal:** apply an infrastructure change from GitHub, always with the approval of the user.
+
+**Depends on:** T7.2. **Enables:** nothing; it completes the CI/CD of arch §7.
+
+**Includes:** the apply of `infra/main`.
+
+**Not included:** `tofu destroy`, and any apply of `infra/bootstrap`.
+
+**Needs:** AWS. The API and the database can be off. About $0.
+
+**Rules to respect:**
+* **The apply never runs by itself.** It always waits for the user's manual approval, given after seeing the plan summary
+* If the plan is no longer the one of the approved summary, the workflow stops and asks for a new review
+* Only one run at a time. The lock of the state (arch §7) also protects it from an apply on the computer
+* Limits of the role: arch §7
+
+**Steps:**
+- [ ] Add the job, which waits in the `infra` environment after the summary
+- [ ] Compare the plan with the approved one before applying
+- [ ] Explain in `docs/setup.md` how to review, approve and reject, and what to do if an apply stops halfway
+
+**Automatic tests:**
+- [ ] The comparison detects a different plan
+
+**Manual tests (user),** with a small and free change, such as a description:
+- [ ] Reject it: nothing changes on AWS
+- [ ] Run it again and approve it: only that change is applied
+- [ ] `tofu plan` on the computer shows no changes
+
+**Done when:**
+- [ ] `tofu apply` works from the CI `infra` role with approval
+- [ ] Without approval, nothing is applied
+- [ ] The public log shows no private value
 
 ### ⬜ T7.3 Destroy test
 
-- [ ] `tofu destroy` of `main` from a clean deployment
-- [ ] **Done when:** destroy completes without manual cleanup and the bootstrap stack is intact
+**Goal:** prove that `infra/main` can be deleted completely and created again.
+
+**Depends on:** T6.11. If T7.5 decides to destroy, do both together. **Enables:** T7.4.
+
+**Includes:** the destroy, the search for leftovers and, if AWS stays in use, the new deployment.
+
+**Not included:** `infra/bootstrap`, which stays.
+
+**Needs:** AWS. About $0.10. **It deletes every video, user and image, and nothing can be recovered.** The used slots are lost too, so every account starts again with 3.
+
+**Rules to respect:**
+* What must disappear by itself: requirements §4.2, arch §3 and §4
+* `RunTask` starts the workers, not a service, so the destroy does not stop them and they can block it
+* A new deployment has another CloudFront address, no images, and a subscription to the alerts to confirm again
+
+**Steps:**
+- [ ] Write the commands, and the list of what to check afterwards
+- [ ] **User:** save what you want to keep
+- [ ] **User:** pause the check and stop the workers (`docs/setup.md` §4, "Stop every conversion now")
+- [ ] **User:** destroy, and check that nothing is left
+- [ ] **User,** if AWS stays in use: deploy again with `docs/setup.md` §4 from step 7, including the Firebase domain, `DEV_SITE_ORIGIN` and the GitHub variables
+- [ ] Correct `docs/setup.md` where it was not enough
+
+**Automatic tests:** none: only a real destroy proves it.
+
+**Manual tests (user):**
+- [ ] The destroy ends without errors and without deleting anything by hand
+- [ ] No bucket, database, repository, distribution or running task of `main` is left. Inactive task definitions can stay: they are free
+- [ ] `tofu plan` of `infra/bootstrap` shows no changes
+- [ ] If it was deployed again: sign in, upload and play a video. Then switch the API and the database off
+
+**Done when:**
+- [ ] Destroy completes without manual cleanup and the bootstrap stack is intact
 
 Note: repeat it after major infra changes.
 
 ### ⬜ T7.4 Final acceptance checks
 
-- [ ] Run the acceptance checks of requirements §5
+**Goal:** prove that the system meets the seven checks of requirements §5.
+
+**Depends on:** T6.11, and T7.3 for check 5. **Enables:** the end of Phase 7.
+
+**Includes:** a table with the evidence of each check, and repeating only what is missing.
+
+**Not included:** new features.
+
+**Needs:** AWS, with the API and the database on. About $0.10.
+
+**Rules to respect:**
+* Checks: requirements §5. Worker tests: `docs/worker-contract.md` §8
+* Evidence already recorded: T4.4 (check 1), T4.5 and T6.11 (2), T4.6 (3), Phase 5 (4 and 6), T7.3 (5) and T5.3 (7)
+* An email of an alarm can take 20 min: `docs/setup.md` §4 step 14
+
+**Steps:**
+- [ ] Compare each check with its evidence, and list what changed since then
+- [ ] Repeat what is missing, in one session
+- [ ] Record the results here, without private values, and update `README.md`
+
+**Automatic tests:**
+- [ ] Every test of the four folders passes on `main`
+
+**Manual tests (user):**
+- [ ] Check 3 with the real site: `/watch?v=<id>` loads, and a missing `.m3u8` and a missing video of the API answer 404, not HTML
+- [ ] What the first step finds missing
+- [ ] Switch the API and the database off
+
+**Done when:**
+- [ ] The seven checks have evidence with its date
+- [ ] The API and the database are off
+
+### ⬜ T7.5 End of the AWS free plan
+
+**Goal:** decide what happens to the project before the free plan ends on **March 29, 2027**, so that nothing is lost and nothing is charged by surprise.
+
+**Depends on:** nothing. **Decide before March 1, 2027.** **Enables:** T8.5, which needs AWS.
+
+**Includes:** the decision, and carrying it out.
+
+**Not included:** moving to another provider.
+
+**Needs:** AWS. The cost depends on the option.
+
+**Rules to respect:**
+* When the plan ends, AWS closes the account. For 90 days it can be recovered by changing to the paid plan ([plans](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html), [questions](https://aws.amazon.com/free/free-tier-faqs/)), but the database has to be restored from a copy ([reopening](https://docs.aws.amazon.com/accounts/latest/reference/manage-acct-reopening.html)). Do not let the date pass
+* The plan also ends when the credits run out, which can be earlier
+* The paid plan has no spending cap: the Budget only sends emails (arch §2)
+
+**Steps:**
+- [ ] **First step, with the user:** choose an option, after the user checks in the Billing console the end date of the plan, the credits left and when they expire
+
+  | Option | Approximate cost |
+  |---|---|
+  | Save evidence (video and screenshots) and destroy `main` | Almost $0 |
+  | Paid plan, switched on only for demonstrations | $3 a month plus use |
+  | Paid plan, always on | $25 a month |
+
+  Recommendation: the first one, together with T7.3, unless a live demonstration is needed.
+- [ ] Prepare the steps of the chosen option
+- [ ] **User:** carry it out before March 29, 2027
+- [ ] Update arch §9, `docs/setup.md` and `README.md` with the final state
+
+**Automatic tests:** none.
+
+**Manual tests (user):**
+- [ ] If it was destroyed: the evidence opens on the computer, and Billing shows no new cost two days later
+- [ ] If it changed to the paid plan: Billing shows it, and the emails of the Budget still arrive
+
+**Done when:**
+- [ ] The decision is recorded before March 1, 2027
+- [ ] It is carried out before March 29, 2027
 
 ---
 
 ## ⬜ Phase 8: Social features
 
-Designed already, built here after the rest of the system works. Ref: requirements §3.5.
+Designed already, built after the rest of the system works. Ref: requirements §3.5. T8.1 to T8.4 need no AWS, so they can also be done after T7.5.
 
-- [ ] Tables of likes, dislikes and comments (`docs/data-model.md` §6)
-- [ ] Endpoints (`docs/api-contract.md` §7)
-- [ ] Comment limits (`docs/limits-and-abuse.md` §7)
-- [ ] UI (`docs/frontend-spec.md` §7)
+### ⬜ T8.1 Reactions: API
+
+**Goal:** likes and dislikes in the API, with their totals.
+
+**Depends on:** nothing pending; planned after Phase 7. **Enables:** T8.3.
+
+**Includes:** the migration, both endpoints, the new fields of the video object and the events.
+
+**Not included:** comments (T8.2) and the page (T8.3).
+
+**Needs:** Docker, for the tests. No AWS. Cost: $0.
+
+**Rules to respect:**
+* Table and events: `docs/data-model.md` §2 and §6. A new migration: `V1__init.sql` is never edited
+* Endpoints, fields and 404 on a video that is not public: `docs/api-contract.md` §7
+* Lock order: `docs/limits-and-abuse.md` §3
+* Lists must not run one query per video
+
+**Steps:**
+- [ ] **First step, with the user:** decide a limit
+  * Problem: each change adds a row to `events`, and no document limits it. A script could fill the disk of the database
+  * Recommendation: add an event only when the value really changes, and set a maximum of changes per user and hour
+- [ ] Update `docs/limits-and-abuse.md`, and `docs/api-contract.md` if there is a new error code
+- [ ] Add the migration, the endpoints and the fields
+
+**Automatic tests:**
+- [ ] Create, change, repeat and remove a reaction: totals, `myReaction` and events are right
+- [ ] 401 without a session, 404 on a video that is not public (also for its owner), and the new limit
+- [ ] Simultaneous reactions of one user leave one row
+- [ ] A database that already has data accepts the migration
+
+**Manual tests (user):**
+- [ ] Start the local API with the database of the previous tasks: it starts, and the videos are still there
+
+**Done when:**
+- [ ] `./mvnw verify` passes
+
+### ⬜ T8.2 Comments: API
+
+**Goal:** publish, list and delete comments, with their limits.
+
+**Depends on:** T8.1, only for the order of the migrations. **Enables:** T8.4.
+
+**Includes:** the migration, the three endpoints and the limits.
+
+**Not included:** editing or answering comments, which no document describes, and the page (T8.4).
+
+**Needs:** Docker, for the tests. No AWS. Cost: $0.
+
+**Rules to respect:**
+* Table: `docs/data-model.md` §6. Endpoints and `Retry-After`: `docs/api-contract.md` §7
+* Limits and how to check them: `docs/limits-and-abuse.md` §7. Values are configuration (§1), and the admin is exempt (§2)
+* Deleted comments still count for the limit. The events never store the text
+
+**Steps:**
+- [ ] Add the migration and the configuration of the limits
+- [ ] Add the endpoints, with the pagination of the other lists
+- [ ] Add `COMMENT_RATE_LIMITED` with its header
+
+**Automatic tests:**
+- [ ] 1 and 1000 characters are accepted; blank and 1001 are rejected
+- [ ] Both limits, their `Retry-After`, and two simultaneous comments: only one is accepted
+- [ ] The author and the admin can delete; another user gets 403
+- [ ] 404 on a video that is not public, also for its owner
+
+**Manual tests (user):**
+- [ ] Start the local API and open `/api/videos/<id>/comments` of a public video: an empty list
+
+**Done when:**
+- [ ] `./mvnw verify` passes
+
+### ⬜ T8.3 Reactions: page
+
+**Goal:** like and dislike buttons with their totals on the watch page.
+
+**Depends on:** T6.5 and T8.1. **Enables:** T8.5.
+
+**Includes:** the buttons, the totals and the sign-in when there is no session.
+
+**Not included:** comments (T8.4) and a list of liked videos.
+
+**Needs:** the local API and database. No AWS. Cost: $0.
+
+**Rules to respect:**
+* Page: `docs/frontend-spec.md` §7. Hidden on a video that is not public
+* The buttons say their state to a screen reader: `docs/frontend-spec.md` §5
+* If the request fails, the button and the total go back
+
+**Steps:**
+- [ ] Add the buttons and the totals
+- [ ] Add the sign-in, and the error of the limit of T8.1
+
+**Automatic tests:**
+- [ ] Like, change to dislike and remove, with the right totals
+- [ ] A failed request goes back; without a session, it opens the sign-in
+
+**Manual tests (user):**
+- [ ] Like a video and reload: it is still marked, and the total is right
+- [ ] In a private window you see the totals, and the button asks you to sign in
+
+**Done when:**
+- [ ] `npm test` and `npm run build` pass, and the manual tests give the expected result
+
+### ⬜ T8.4 Comments: page
+
+**Goal:** read, write and delete comments below the description.
+
+**Depends on:** T6.5 and T8.2. **Enables:** T8.5.
+
+**Includes:** the form, the list with "Cargar más" and the delete button.
+
+**Not included:** editing, answers and notifications.
+
+**Needs:** the local API and database. No AWS. Cost: $0.
+
+**Rules to respect:**
+* Page, and who sees "Eliminar": `docs/frontend-spec.md` §7. Hidden on a video that is not public
+* Comments are always shown as text, never as HTML: `docs/api-contract.md` §7
+* An error never erases what the user wrote
+
+**Steps:**
+- [ ] Add the list with its loading, empty and error states
+- [ ] Add the form, with the seconds left when the limit is reached
+- [ ] Add the delete button, with confirmation
+
+**Automatic tests:**
+- [ ] A comment with HTML tags is shown as text
+- [ ] The author sees the button on their own comments, the admin on all, and a visitor on none
+- [ ] `COMMENT_RATE_LIMITED` shows the seconds and keeps the text
+
+**Manual tests (user):**
+- [ ] With a normal account, comment twice in a row: the second one shows the seconds left
+- [ ] With the admin account, delete that comment
+
+**Done when:**
+- [ ] `npm test` and `npm run build` pass, and the manual tests give the expected result
+
+### ⬜ T8.5 Deploy and check Phase 8
+
+**Goal:** publish Phase 8 and check it on AWS.
+
+**Depends on:** T8.1 to T8.4, T7.1, T7.1b, and T7.5 if AWS stays in use. **Enables:** the end of the project.
+
+**Includes:** the new API image, its migrations and the new site.
+
+**Not included:** infrastructure changes: Phase 8 needs none.
+
+**Needs:** AWS, with the API and the database on. About $0.10.
+
+**Rules to respect:**
+* The API applies the migrations when it starts, and they are not undone by going back to the previous image
+* API first, site last, so the page never calls endpoints that do not exist
+
+**Steps:**
+- [ ] **User:** if the data matters, take a snapshot of the database, which is billed until you delete it
+- [ ] **User:** deploy the API and switch it on. Expected in the logs: the new migrations, without errors
+- [ ] **User:** publish the site
+- [ ] Update `README.md`
+
+**Automatic tests:**
+- [ ] Every test of `backend/` and `frontend/` passes on `main`
+
+**Manual tests (user),** on the CloudFront address:
+- [ ] Like and comment with a normal account, and delete the comment with the admin one
+- [ ] The videos, users and views from before are still there
+- [ ] Switch the API and the database off, and delete the snapshot when it is not needed
+
+**Done when:**
+- [ ] The manual tests give the expected result
+- [ ] The API and the database are off
 
 ---
 
@@ -552,4 +1388,34 @@ Designed already, built here after the rest of the system works. Ref: requiremen
 
 Ideas outside the phases. Decide them with the user before starting.
 
-* Export for the recommender, with anonymization (`docs/data-model.md` §7): its mechanism is not defined.
+### ⬜ L.1 Export for the recommender
+
+**Goal:** a file with the history of views, likes and comments, without personal data, to train a future recommender.
+
+**Depends on:** T8.1 and T8.2 for likes and comments. **Enables:** a recommender, which is another project.
+
+**Includes:** the decision of its mechanism, and the export.
+
+**Not included:** the recommender.
+
+**Needs:** unknown until the first step. The recommendation needs no AWS: $0.
+
+**Rules to respect:**
+* What it contains and what it must leave out: `docs/data-model.md` §7
+* The file is never committed, and the key of the hash is a secret
+
+**Steps:**
+- [ ] **First step, with the user:** decide how it runs, its format and where the key lives
+  * Recommendation: a script that runs by hand against the local database and writes a CSV. The database of AWS is private, so exporting from it needs its own design
+- [ ] Update `docs/data-model.md` §7 with the decision
+- [ ] Complete these steps and tests before writing code
+
+**Automatic tests:**
+- [ ] No name, avatar, Firebase UID, original user id or comment text appears in the file
+- [ ] The same user always has the same hash with the same key
+
+**Manual tests (user):**
+- [ ] Export the local data and open the file: only the fields of `docs/data-model.md` §7 appear
+
+**Done when:**
+- [ ] The mechanism is documented and the tests pass

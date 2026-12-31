@@ -46,11 +46,12 @@ Responsive grid: 1 column on phones, up to 4 on wide screens. Each card shows th
 If the upload is cut off, the page offers "Reintentar" with the same file. After a reload the browser no longer has the file, so `/my-videos` asks for it again.
 
 ### My videos
-A list with thumbnail, title, state and actions. While any video is `UPLOADING` or `PROCESSING`, it refreshes every 10 s, only with the tab visible.
+A list with thumbnail, title, state and actions, and "Cargar más" for the next page. While any video is `UPLOADING` or `PROCESSING`, it refreshes every 10 s, only with the tab visible.
 
 | State | Text | Actions |
 |---|---|---|
 | `UPLOADING` | Subida sin terminar | Reintentar subida, until `uploadRetryUntil` |
+| `UPLOADING`, just sent from this tab | Subida recibida. Esperando confirmación | None |
 | `PROCESSING` | Procesando. Puede tardar si hay otros videos en fila | Edit |
 | `READY` + `PENDING` | En revisión | Watch, edit, delete |
 | `READY` + `APPROVED` | Publicado | Watch, edit, delete |
@@ -64,6 +65,8 @@ A list with thumbnail, title, state and actions. While any video is `UPLOADING` 
 | `INVALID_VIDEO` | El archivo no es un video válido |
 | `TRANSCODE_FAILED`, `STUCK` | No se pudo procesar el video |
 
+"Subida recibida" appears after S3 accepts the file and until the state changes, because the API takes a moment to learn it. A reload forgets it and shows the normal text; sending the same file again is harmless (`worker-contract.md` §4).
+
 Deleting asks for confirmation and warns that the upload slot is not returned.
 
 ### Admin
@@ -75,6 +78,7 @@ Deleting asks for confirmation and warns that the upload slot is not returned.
 | Aprobados | Play on the spot, reject, delete |
 | Rechazados | Delete (its files no longer exist) |
 
+* Each tab loads more videos with "Cargar más".
 * Every row shows the owner and a switch to block or unblock their uploads (`ownerCanUpload`).
 * Rejecting asks for confirmation, because it deletes the files and cannot be undone.
 * Switch "Permitir subidas" (`uploadsEnabled`).
@@ -128,8 +132,10 @@ Components use only these variables, never fixed colors.
 
 * CloudFront serves the build from the frontend bucket. The CloudFront Function on the default behavior rewrites any path whose last segment has no file extension to `/index.html`, so routes work when reloaded. `/api/*` and `/videos/*` have their own behaviors and are not affected; for that reason no page route may start with `/api` or `/videos`.
 * `index.html` is served with `no-cache`. Files in `assets/` have a hash in their name and are cached for a year.
-* Local development: Vite runs on its default port, 5173. It forwards `/api` to `localhost:8080` and `/videos` to the deployed site, whose address comes from the local variable `DEV_SITE_ORIGIN` (`setup.md`). Until Phase 4 there is no deployed site, so playback is tested with a sample video in `public/`.
+* Local development: Vite runs always on port 5173, with two modes. `/api` and `/videos` go together to the same place, because the videos of one database do not exist in the other. The local variable `DEV_SITE_ORIGIN` (`setup.md`) chooses the mode:
+  * **Empty, local mode:** `/api` goes to `localhost:8080`, and `/videos` answers with a sample video for every id. The sample is outside git and outside `public/`, which is published with the site.
+  * **With the address of the deployed site:** both go there. It is the way to test real uploads.
 
 ## 7. Phase 8 (later)
 
-On the watch page: like and dislike buttons with totals, and comments below the description (form, list with "Cargar más", delete own). Without a session, using them opens the sign-in. `COMMENT_RATE_LIMITED` shows the seconds left from `Retry-After`.
+On the watch page: like and dislike buttons with totals, and comments below the description (form, list with "Cargar más", delete). The author can delete their own comments, and the admin any of them, on this same page. A video that is not public shows neither reactions nor comments. Without a session, using them opens the sign-in. `COMMENT_RATE_LIMITED` shows the seconds left from `Retry-After`.
