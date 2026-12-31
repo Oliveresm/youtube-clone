@@ -131,7 +131,7 @@ Components use only these variables, never fixed colors.
 ## 6. Hosting
 
 * CloudFront serves the build from the frontend bucket. The CloudFront Function on the default behavior rewrites any path whose last segment has no file extension to `/index.html`, so routes work when reloaded. `/api/*` and `/videos/*` have their own behaviors and are not affected; for that reason no page route may start with `/api` or `/videos`.
-* `index.html` is served with `no-cache`. Files in `assets/` have a hash in their name and are cached for a year.
+* `index.html` and `theme.js`, the script that applies the saved theme before the first paint, are served with `no-cache`, because their names never change. Files in `assets/` have a hash in their name and are cached for a year.
 * Local development: Vite runs always on port 5173, with two modes. `/api` and `/videos` go together to the same place, because the videos of one database do not exist in the other. The local variable `DEV_SITE_ORIGIN` (`setup.md`) chooses the mode:
   * **Empty, local mode:** `/api` goes to `localhost:8080`, and `/videos` answers with a sample video for every id. The sample is outside git and outside `public/`, which is published with the site.
   * **With the address of the deployed site:** both go there. It is the way to test real uploads.

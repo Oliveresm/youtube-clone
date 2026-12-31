@@ -11,11 +11,11 @@ This file only orders the work. Rules are in `AGENTS.md`, design in `docs/archit
 | 3. Backend | ✅ Done | 8 of 8 |
 | 4. Infrastructure | ✅ Done | 8 of 8 |
 | 5. Transcoding pipeline | ✅ Done | 4 of 4 (spike 6 done) |
-| 6. Frontend | ⬜ To do | 0 of 11 |
+| 6. Frontend | 🔄 In progress | 1 of 11 |
 | 7. CI/CD and hardening | ⬜ To do | 0 of 8 |
 | 8. Social features | ⬜ To do | 0 of 5 |
 
-**Next task:** T6.1 Skeleton (Phase 6, frontend).
+**Next task:** T6.2 Session and API client (Phase 6, frontend).
 
 **Deadline:** the AWS free plan ends on **March 29, 2027**. Decide what to do before March 1 (T7.5), and finish before the end what needs AWS: T6.8, T6.10, T6.11 and Phase 7.
 
@@ -467,11 +467,11 @@ Both target the dispatcher Lambda. Ref: arch §5.2 step 1, `docs/setup.md` §4 s
 
 ---
 
-## ⬜ Phase 6: Frontend
+## 🔄 Phase 6: Frontend
 
 Depends on `docs/frontend-spec.md` (D3). T6.1 to T6.9 are built on the user's computer; T6.8 adds one real upload.
 
-### ⬜ T6.1 Skeleton
+### ✅ T6.1 Skeleton
 
 **Goal:** an empty site that runs locally, with its header, routes, theme and tests. Every later page is built on it.
 
@@ -492,31 +492,31 @@ Depends on `docs/frontend-spec.md` (D3). T6.1 to T6.9 are built on the user's co
 * Port 5173 in use: Vite stops instead of choosing another one, which the raw bucket would reject
 
 **Steps:**
-- [ ] Check the current stable versions and the Node.js version they need
-- [ ] Create `frontend/` with React, TypeScript, Vite and exact versions in the lockfile
-- [ ] Set up Vitest and Testing Library
-- [ ] Put the interface text in one file
-- [ ] Add the theme variables, the button and the saved choice. The script that avoids the flash is a separate file, so the CSP needs no exception for inline scripts
-- [ ] Add the header, the footer and the routes, with a placeholder in each page
-- [ ] Set up the proxy and the fixed port 5173
-- [ ] Create `frontend/.env.example` with `DEV_SITE_ORIGIN`
-- [ ] Update `docs/setup.md`: `DEV_SITE_ORIGIN` moves from §6 to §5, Node.js in §2, how to start the site in §3
+- [x] Check the current stable versions and the Node.js version they need
+- [x] Create `frontend/` with React, TypeScript, Vite and exact versions in the lockfile
+- [x] Set up Vitest and Testing Library
+- [x] Put the interface text in one file
+- [x] Add the theme variables, the button and the saved choice. The script that avoids the flash is a separate file, so the CSP needs no exception for inline scripts
+- [x] Add the header, the footer and the routes, with a placeholder in each page
+- [x] Set up the proxy and the fixed port 5173
+- [x] Create `frontend/.env.example` with `DEV_SITE_ORIGIN`
+- [x] Update `docs/setup.md`: `DEV_SITE_ORIGIN` moves from §6 to §5, Node.js in §2, how to start the site in §3
 
 **Automatic tests:**
-- [ ] Each route shows its page, and an unknown one shows "Página no encontrada"
-- [ ] The theme starts light, changes with the button and is remembered
-- [ ] `DEV_SITE_ORIGIN` accepts an empty value and a CloudFront address, and rejects the placeholder and any other address
+- [x] Each route shows its page, and an unknown one shows "Página no encontrada"
+- [x] The theme starts light, changes with the button and is remembered
+- [x] `DEV_SITE_ORIGIN` accepts an empty value and a CloudFront address, and rejects the placeholder and any other address
 
 **Manual tests (user):**
-- [ ] `npm run dev` and open `http://localhost:5173`: the header, the footer and the home page appear
-- [ ] Choose dark and reload: it stays dark, without a white flash
-- [ ] With the local API on, `http://localhost:5173/api/actuator/health` shows `UP`
-- [ ] Use only the keyboard: every link and button can be reached and shows its focus
+- [x] `npm run dev` and open `http://localhost:5173`: the header, the footer and the home page appear
+- [x] Choose dark and reload: it stays dark, without a white flash
+- [x] With the local API on, `http://localhost:5173/api/actuator/health` shows `UP`
+- [x] Use only the keyboard: every link and button can be reached and shows its focus
 
 **Done when:**
-- [ ] `npm ci`, `npm test` and `npm run build` finish without errors
-- [ ] The four manual tests give the expected result
-- [ ] `docs/setup.md` and `frontend/.env.example` have the new variable
+- [x] `npm ci`, `npm test` and `npm run build` finish without errors
+- [x] The four manual tests give the expected result
+- [x] `docs/setup.md` and `frontend/.env.example` have the new variable
 
 ### ⬜ T6.2 Session and API client
 
@@ -854,7 +854,7 @@ Depends on `docs/frontend-spec.md` (D3). T6.1 to T6.9 are built on the user's co
 - [ ] Sign in: the avatar and "Administración" appear, which confirms that your UID is still configured as admin
 - [ ] Upload a 30 s clip and watch it: no CSP error in the console
 - [ ] Reload `/watch?v=<id>` and `/my-videos`: they work. A file that does not exist answers 404
-- [ ] `index.html` answers with `no-cache`, and a file of `assets/` with one year
+- [ ] `index.html` and `theme.js` answer with `no-cache`, and a file of `assets/` with one year
 - [ ] Switch the API and the database off (`docs/setup.md` §4 step 9)
 
 **Done when:**

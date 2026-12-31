@@ -2,7 +2,7 @@
 
 How to run this project with your own accounts. This is the only document that explains which values you must provide and where they go. What the system is and why it is built this way: `README.md` and `docs/architecture.md`.
 
-You can stop after section 3 if you only want to run the backend on your computer: it is free and needs no cloud account.
+You can stop after section 3 if you only want to run the project on your computer: it is free and needs no cloud account.
 
 ## 1. What you will get
 
@@ -15,7 +15,7 @@ A video sharing site: a web page, an API (`backend/`), a PostgreSQL database and
 
 The **state** is the file where OpenTofu remembers what it created. It can hold sensitive values, so it lives in a private bucket and never in git.
 
-**What works today:** the backend on your computer, the `bootstrap` stack, and the network, database, buckets, queues, API and video conversion of `main`, with one public address for the site, the API and the videos. **What does not work yet:** there is no web page. Section 6 lists what it will ask you for.
+**What works today:** the backend and an empty site on your computer, the `bootstrap` stack, and the network, database, buckets, queues, API and video conversion of `main`, with one public address for the site, the API and the videos. **What does not work yet:** the pages of the site have no content, and the site is not published on AWS. Section 6 lists what it will ask you for.
 
 **Cost:** about $25 a month for the finished system (`docs/architecture.md` §9). Creating `infra/main` already starts the database, its largest fixed cost.
 
@@ -29,7 +29,7 @@ The **state** is the file where OpenTofu remembers what it created. It can hold 
 | OpenTofu 1.11 or later | Deploying |
 | AWS CLI v2 | Deploying |
 | GitHub CLI (`gh`) | Optional: reads the IDs of a private repository |
-| Node.js 20.12 or later | Optional: the upload check of section 5 |
+| Node.js 26 or later | The site (`frontend/`), and the optional upload check of section 5 |
 
 Commands are written for Bash. On Windows, use Git Bash. Where PowerShell needs a different command, both are shown.
 
@@ -38,7 +38,9 @@ Accounts, only for deploying:
 * **GitHub**, with your own copy of this repository.
 * **Firebase** (Google), free, for sign-in.
 
-## 3. Run the backend on your computer
+## 3. Run the project on your computer
+
+### Backend
 
 No value is required: the `local` profile has a default for each one. Ports `8080` (API), `5434` (PostgreSQL) and `9324` (queues) must be free; if one is in use, see section 7.
 
@@ -85,6 +87,26 @@ docker compose down
 ```
 
 The database keeps its data for the next time. To delete the data too, use `docker compose down -v`.
+
+### Site
+No value is required. Port `5173` must be free. From the root of the repository, in Bash or PowerShell:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open `http://localhost:5173`. The site sends its `/api` requests to `http://localhost:8080`, so start the backend too when a page needs data. With it running, `http://localhost:5173/api/actuator/health` answers `UP`. To use your deployed site instead of the local API, set `DEV_SITE_ORIGIN` (section 5).
+
+**Tests and build.** Neither needs the backend:
+
+```bash
+npm test
+npm run build
+```
+
+**Stop.** Press Ctrl+C.
 
 ## 4. Deploy to AWS
 
@@ -665,6 +687,13 @@ OpenTofu fills in all of them: **do not write them anywhere**. The local tests u
 | `JOBS_QUEUE_URL` | Queue with the videos to convert | Calculated from `aws_account_id` | No |
 | `STATUS_QUEUE_URL` | Queue that tells the API the result | Calculated from `aws_account_id` | No |
 
+### Variables of the site
+Only for development on your computer. To set it, copy `frontend/.env.example` to `frontend/.env`, which is never committed, replace the `<...>` and restart `npm run dev`. Without that file, or with an empty value, everything is local.
+
+| Name | What it is for | Where you write it | Where you get it | Secret | Required |
+|---|---|---|---|---|---|
+| `DEV_SITE_ORIGIN` | Sends `/api` and `/videos` to your deployed site instead of your computer | `frontend/.env` | Output `site_url` (section 4, step 10), exactly as printed. Vite does not start with any other kind of address, because your sign-in token travels to it | No, but private | No |
+
 ### Upload check (optional)
 `spikes/upload-check` is a local page that tests real uploads against the deployed API and the raw bucket: S3 must reject an upload permission that was changed and accept the original one. It needs all the steps of section 4, with the API switched on. The valid upload starts a real conversion (step 15).
 
@@ -706,7 +735,6 @@ These values do not exist in the code today. The task that creates each one move
 | Value | What it is for | Task |
 |---|---|---|
 | `VITE_*` (to be decided) | Firebase web configuration, public by design | T6.2 |
-| `DEV_SITE_ORIGIN` | Only for frontend development: address of your deployed site (output `site_url`, step 10). Empty: everything is local | T6.1 |
 | GitHub secrets or variables for deployments (to be decided) | CI/CD | T7.1, T7.1b, T7.2 |
 
 ## 7. Common problems
@@ -715,6 +743,9 @@ These values do not exist in the code today. The task that creates each one move
 |---|---|
 | `docker compose up` says that port `5434` or `9324` is already allocated or in use | Another program uses it. Close it, or change the port as shown below |
 | The API says that port `8080` was already in use | The same. Close the other program, or start the API on another port as shown below |
+| `npm run dev` says that port `5173` is already in use, or that it found another Vite process | Another terminal or program, such as the upload check, uses it. Close it. This port cannot change: it is the only local address that the bucket for uploads accepts |
+| `npm run dev` says that `DEV_SITE_ORIGIN is not valid` | Fix or empty the value in `frontend/.env` (section 5) |
+| `/api` answers 502 on port `5173` | The API is not running on port `8080` (section 3) |
 | The API says that a variable `is missing` | You started it without the `local` profile (section 3) |
 | `Not authorized to perform sts:AssumeRoleWithWebIdentity` in GitHub Actions | The role does not trust your repository. Check the four `github_*` values, including upper and lower case, that the repository uses the subject format with IDs (step 1), and that the workflow runs from `main` |
 | `tofu init` cannot find the bucket | Step 4 is missing, the name is different, or you are signed in to another account |
@@ -731,7 +762,7 @@ These values do not exist in the code today. The task that creates each one move
 
 **Change a local port.** These examples use the next port. Do not commit the change to `backend/compose.yaml`.
 
-* `8080`: add an option when you start the API. Its address is then `http://localhost:8081`.
+* `8080`: add an option when you start the API. Its address is then `http://localhost:8081`, and the local site cannot reach it, because it always uses `8080`.
   ```bash
   ./mvnw spring-boot:run -Dspring-boot.run.profiles=local -Dspring-boot.run.arguments=--server.port=8081
   ```
