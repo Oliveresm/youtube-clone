@@ -380,7 +380,7 @@ Write that tag in `worker_image_tag` and apply `infra/main` again. The plan must
 ### Step 14: Test the queues and their alarms
 Three alarms warn you about videos that are not converted. This step sets each one off with a real message, and checks that the worker switches itself off. Keep the order, because every test needs the `jobs` queue empty. It costs about $0.001. The API and the database can be off.
 
-If you created `infra/main` before these queues and alarms existed, plan and apply it first. The plan must show 5 to add, 3 to change and 0 to destroy. The changes are the `status` queue, which now keeps messages 14 days, and the policies of the dispatcher and the worker: they appear because they depend on that queue, but their content does not change.
+If you created `infra/main` before these queues and alarms existed, plan and apply it first. The plan must show 5 to add, 3 to change and 0 to destroy. The changes are the `status` queue, which now keeps messages 14 days, and the policies of the dispatcher and the worker: they appear because they depend on that queue, but their content does not change. That is why the apply can end with only 1 changed.
 
 In Bash (in Git Bash, run `export MSYS_NO_PATHCONV=1` first):
 
@@ -426,16 +426,21 @@ aws sqs send-message --region us-east-1 --queue-url $JOBS --message-body "test-d
 aws sqs receive-message --region us-east-1 --queue-url $JOBS --visibility-timeout 0 --wait-time-seconds 10 --attribute-names ApproximateReceiveCount --query "Messages[0].Attributes.ApproximateReceiveCount" --output text
 ```
 
-The email of `youtube-clone-jobs-dlq` arrives within about 20 minutes: SQS can take 15 to publish the data of a queue that was not in use. **After** the email, empty the DLQ:
+The email of `youtube-clone-jobs-dlq` arrives within about 20 minutes: SQS can take 15 to publish the data of a queue that was not in use. **Wait for the email before you empty the DLQ.** If you empty it earlier, the alarm may never see the message, and no email arrives. After the email:
 
 ```bash
 aws sqs purge-queue --region us-east-1 --queue-url $JOBS_DLQ
 ```
 
-**3. DLQ of the results.** The same, with a message sent straight to it. Wait for the email of `youtube-clone-status-dlq` before the second command:
+**3. DLQ of the results.** The same, with a message sent straight to it. Its email can take as long:
 
 ```bash
 aws sqs send-message --region us-east-1 --queue-url $STATUS_DLQ --message-body "test-dlq" --query MessageId --output text
+```
+
+**Wait for the email** of `youtube-clone-status-dlq`, for the same reason. After it, empty the DLQ:
+
+```bash
 aws sqs purge-queue --region us-east-1 --queue-url $STATUS_DLQ
 ```
 
@@ -457,6 +462,8 @@ A few minutes later, the first command of this step shows the four alarms in `OK
 
 ### When an alert arrives
 The emails include your account ID: do not publish them. An alarm sends **one email** when it starts. While it stays in `ALARM`, new failures send no other, so always leave the DLQ empty. An alarm in `OK` does not prove that it is.
+
+If you find a message in a DLQ before its email, and the alarm is not in `ALARM` yet, wait for the email before you empty the DLQ or send the message back. Otherwise the alarm may never see it.
 
 Set the DLQ of the email, `youtube-clone-jobs-dlq` or `youtube-clone-status-dlq`. In Bash:
 

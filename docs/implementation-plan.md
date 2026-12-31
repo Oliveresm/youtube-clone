@@ -10,12 +10,12 @@ This file only orders the work. Rules are in `AGENTS.md`, design in `docs/archit
 | 2. Backend, data and frontend specs | ✅ Done | 7 of 7 |
 | 3. Backend | ✅ Done | 8 of 8 |
 | 4. Infrastructure | ✅ Done | 8 of 8 |
-| 5. Transcoding pipeline | 🔄 In progress | 2 of 4 (spike 6 done) |
+| 5. Transcoding pipeline | 🔄 In progress | 3 of 4 (spike 6 done) |
 | 6. Frontend | ⬜ To do | 0 of 4 |
 | 7. CI/CD and hardening | ⬜ To do | 0 of 4 |
 | 8. Social features | ⬜ To do | Not split into tasks yet |
 
-**Next task:** T5.3 `jobs` queue and DLQ alarms.
+**Next task:** T5.4 Dispatcher triggers.
 
 **Marks:** ✅ done, 🔄 in progress, ⬜ to do. A box is checked only when it is finished and verified.
 
@@ -423,21 +423,21 @@ FFmpeg container. Ref: `docs/worker-contract.md` §3 to §5 and §7 (resources a
   - [x] The complete local test passes, with an interruption and its retry (`AGENTS.md`, "Build and test")
   - [x] The resources exist on AWS, with an image of the worker in `worker_image_tag`
 
-### 🔄 T5.3 `jobs` queue and DLQ alarms
+### ✅ T5.3 `jobs` queue and DLQ alarms
 
 T4.5 already created `status` and its DLQ. Ref: arch §5.1, §5.2 step 4 and §5.3, `docs/setup.md` §4 step 14.
 
-- [ ] `jobs` queue with its DLQ, keeping messages 1 day, with the name of `infra/main/dispatcher.tf`
-- [ ] `status` queue keeping messages 14 days instead of 4, so the results wait while the API is off
-- [ ] Alarms of both DLQs (`jobs` and `status`)
-- [ ] Alarm when the oldest message of `jobs` is more than 2 h old. **Mandatory before T5.4:** without it, a failed `RunTask` would warn nobody
-- [ ] If it creates or changes variables, register them in `docs/setup.md`
-- [ ] **Done when:**
-  - [ ] The plan shows 5 to add (two queues and three alarms), 3 to change and 0 to destroy. The changes are the retention of `status` and the policies of the dispatcher and the worker, which depend on that queue and keep the same content
-  - [ ] A worker started with the queue empty exits with code 0
-  - [ ] A message received 3 times lands in the DLQ of `jobs`, and its email arrives
-  - [ ] A message in the DLQ of `status` sends an email
-  - [ ] A message that waits more than 2 h in `jobs` sends an email
+- [x] `jobs` queue with its DLQ, keeping messages 1 day, with the name of `infra/main/dispatcher.tf`
+- [x] `status` queue keeping messages 14 days instead of 4, so the results wait while the API is off
+- [x] Alarms of both DLQs (`jobs` and `status`)
+- [x] Alarm when the oldest message of `jobs` is more than 2 h old. **Mandatory before T5.4:** without it, a failed `RunTask` would warn nobody
+- [x] If it creates or changes variables, register them in `docs/setup.md`
+- [x] **Done when:**
+  - [x] The plan shows 5 to add (two queues and three alarms), 3 to change and 0 to destroy. The changes are the retention of `status` and the policies of the dispatcher and the worker, which depend on that queue and keep the same content, so the apply reported only 1 changed
+  - [x] A worker started with the queue empty exits with code 0
+  - [x] A message received 3 times lands in the DLQ of `jobs`, and its email arrives
+  - [x] A message in the DLQ of `status` sends an email
+  - [x] A message that waits more than 2 h in `jobs` sends an email
 
 ### ⬜ T5.4 Dispatcher triggers
 
